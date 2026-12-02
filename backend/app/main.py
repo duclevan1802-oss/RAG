@@ -10,11 +10,37 @@ from app.schemas.system import DatabaseHealthResponse, HealthResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.routes.conversations import router as conversations_router
+from contextlib import asynccontextmanager
+
+from beanie import init_beanie
+from pymongo import AsyncMongoClient
+
+from app.schemas.knowledge_base import KnowledgeBaseRecord
+from app.services.gridfs_file import GridFSFile
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    client = AsyncMongoClient(
+        settings.mongodb_uri,
+        serverSelectionTimeoutMS=10_000,
+    )
+    try:
+        await init_beanie(
+            database=client[settings.mongodb_database],
+            document_models=[GridFSFile, KnowledgeBaseRecord],
+            skip_indexes=True,
+        )
+        yield
+    finally:
+        await client.close()
+
 
 app = FastAPI(
     title= "VIT AI",
     description= "Xin chào mừng đến với trợ lý sử dụng Retrival-Augmented Generation",
-    version= "1.0.0" 
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 # Cho phép trình duyệt gọi API từ các địa chỉ giao diện khai báo trong CORS_ORIGINS.

@@ -22,20 +22,6 @@ def create_knowledge_base(name: str, description: str) -> KnowledgeBaseResponse:
     document["_id"] = result.inserted_id
     return KnowledgeBaseResponse.from_mongo(document)
 
-def get_or_create_knowledge_base(name: str):
-    with create_mongo_client() as client:
-        database = client[settings.mongodb_database]
-        collection = database["knowledge_bases"]
-
-        document = collection.find_one_and_update(
-            {"name": name},
-            {"$setOnInsert": {"description": ""}},
-            upsert=True,
-            return_document=ReturnDocument.AFTER,
-        )
-
-        return str(document["_id"])
-
 def list_knowledge_bases(
     skip: int = 0,
     limit: int = 20,
@@ -68,20 +54,6 @@ def list_knowledge_bases(
             })
             for base in bases
         ]
-
-
-def find_knowledge_base_by_name(name: str) -> KnowledgeBaseResponse:
-    with create_mongo_client() as client:
-        database = client[settings.mongodb_database]
-
-        document = database["knowledge_bases"].find_one(
-            {"name": name}
-        )
-
-        if document is None:
-            raise LookupError("Không tìm thấy bộ tài liệu.")
-
-        return KnowledgeBaseResponse.from_mongo(document)
 
 
 def find_knowledge_base_by_id(knowledge_base_id: str) -> KnowledgeBaseResponse:

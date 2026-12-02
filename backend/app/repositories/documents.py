@@ -7,7 +7,8 @@ from app.core.config import settings
 from app.core.document_operations import DocumentBusyError
 from app.db.mongodb import create_mongo_client
 from app.schemas.document import DocumentResponse
-
+from app.schemas.knowledge_base import KnowledgeBaseRecord
+from app.services.gridfs_file import GridFSFile
 
 def find_file_record(database, file_id: ObjectId):
     """Đọc bản ghi GridFS trong kết nối do nơi gọi quản lý."""
@@ -38,31 +39,6 @@ def mark_file_deleting(database, file_id: ObjectId):
         {"_id": file_id},
         {"$set": {"metadata.status": "deleting"}},
     )
-
-
-def list_atlas_files(knowledge_base_id: str) -> list[DocumentResponse]:
-    with create_mongo_client() as client:
-        database = client[settings.mongodb_database]
-        files = database["fs.files"].find(
-            knowledge_base_file_filter(knowledge_base_id)
-        )
-        return [DocumentResponse.from_gridfs(file) for file in files]
-
-
-def list_atlas_files_by_name(name: str) -> list[DocumentResponse]:
-    with create_mongo_client() as client:
-        database = client[settings.mongodb_database]
-        knowledge_base = database["knowledge_bases"].find_one({"name": name})
-        if knowledge_base is None:
-            raise LookupError("Không tìm thấy bộ tài liệu.")
-        files = database["fs.files"].find(
-            knowledge_base_file_filter(knowledge_base["_id"])
-        )
-        return [
-            DocumentResponse.from_gridfs(file, knowledge_base["name"])
-            for file in files
-        ]
-
 
 def get_atlas_file_info(file_id: str) -> DocumentResponse:
     with create_mongo_client() as client:
@@ -110,3 +86,44 @@ def update_document_state(
             raise DocumentBusyError("Trạng thái tài liệu đã thay đổi. Hãy thử lại.")
 
     return document.model_copy(update={"status": status, "chunk_count": chunk_count, "error": error})
+
+
+def _to_document_response(
+    file: GridFSFile,
+    knowledge_base: KnowledgeBaseRecord | None = None,
+) -> DocumentResponse:
+    metadata = file.metadata
+    return DocumentResponse(
+        id=str(file.id),
+        filename=file.filename,
+        size=file.length,
+        knowledge_base_id=str(metadata.knowledge_base_id or ""),
+        knowledge_base_name=knowledge_base.name if knowledge_base is not None else None,
+        status=metadata.status,
+        chunk_count=metadata.chunk_count,
+        error=metadata.error,
+        active_index_version=metadata.active_index_version,
+    )
+
+
+async def list_atlas_files(knowledge_base_id: str) -> list[DocumentResponse]:
+    base_id = ObjectId(knowledge_base_id)
+    if await KnowledgeBaseRecord.get(base_id) is None:
+        raise LookupError("Không tìm thấy bộ tài liệu.")
+
+    files = await GridFSFile.find(
+        GridFSFile.metadata.knowledge_base_id == base_id
+    ).to_list()
+    return [_to_document_response(file) for file in files]
+
+
+async def get_atlas_file_info_with_beanie(file_id: str) -> DocumentResponse:
+    file = await GridFSFile.get(ObjectId(file_id))
+    if file is None:
+        raise NoFile("Không tìm thấy file.")
+
+    base_id = file.metadata.knowledge_base_id
+    knowledge_base = (
+        await KnowledgeBaseRecord.get(base_id) if base_id is not None else None
+    )
+    return _to_document_response(file, knowledge_base)

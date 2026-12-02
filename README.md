@@ -2,6 +2,10 @@
 
 Trợ lý chat RAG và quản lý kho tài liệu. Backend và frontend chạy trên máy, còn GPT-OSS 20B tạo câu trả lời qua Groq.
 
+## Sơ đồ luồng thực thi
+
+[Xem sơ đồ tổng quan và các luồng chi tiết](docs/luong-thuc-thi/README.md).
+
 ## Công nghệ
 
 - Backend: Python, FastAPI

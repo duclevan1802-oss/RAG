@@ -1,9 +1,18 @@
-# Định nghĩa dữ liệu bộ tài liệu khi tạo mới và khi trả về giao diện.
+# Khai báo model lưu trữ và các schema API của bộ tài liệu.
 
 from collections.abc import Mapping
 from typing import Any, Self
 
+from beanie import Document
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class KnowledgeBaseRecord(Document):
+    name: str
+    description: str = ""
+
+    class Settings:
+        name = "knowledge_bases"
 
 
 class KnowledgeBaseCreate(BaseModel):

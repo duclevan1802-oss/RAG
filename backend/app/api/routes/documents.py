@@ -18,9 +18,11 @@ from app.services.storage import (
     delete_atlas_file,
     rename_atlas_file,
 )
-from app.repositories.documents import get_atlas_file_info, list_atlas_files
-
-from app.repositories.knowledge_bases import find_knowledge_base_by_id
+from app.repositories.documents import (
+    get_atlas_file_info,
+    get_atlas_file_info_with_beanie,
+    list_atlas_files,
+)
 from app.schemas.document import DocumentTextResponse
 from app.services.parsers.pdf import PDFParsingError, extract_pdf_text
 from app.schemas.document import (DOCXTextResponse,  StoredDocumentChunksResponse,) 
@@ -96,18 +98,17 @@ def upload_document(
         file.file.close()
 
 @router.get("", response_model=list[DocumentResponse])
-def list_documents(knowledge_base_id: str):
+async def list_documents(knowledge_base_id: str) -> list[DocumentResponse]:
     if not ObjectId.is_valid(knowledge_base_id):
         raise HTTPException(400, "ID bộ tài liệu không hợp lệ.")
-    knowledge_base_id = str(ObjectId(knowledge_base_id))
 
     try:
-        find_knowledge_base_by_id(knowledge_base_id)
-        return list_atlas_files(knowledge_base_id)
-    except LookupError:
-        raise HTTPException(404, "Không tìm thấy bộ tài liệu.")
-    except PyMongoError:
-        raise HTTPException(503, "Không lấy được danh sách file.")
+        return await list_atlas_files(knowledge_base_id)
+    except LookupError as error:
+        raise HTTPException(404, "Không tìm thấy bộ tài liệu.") from error
+    except PyMongoError as error:
+        raise HTTPException(503, "Không lấy được danh sách file.") from error
+
 
 @router.get("/{file_id}/file")
 def get_document_file(file_id: str, download: bool = False):
@@ -164,13 +165,18 @@ def run_document_action(function, *args):
         raise HTTPException(409, str(error)) from error
     
 @router.get("/{file_id}", response_model=DocumentResponse)
-def get_document(file_id: str):
+async def get_document(file_id: str) -> DocumentResponse:
     validate_file_id(file_id)
 
-    return run_document_action(
-        get_atlas_file_info,
-        file_id,
-    )
+    try:
+        return await get_atlas_file_info_with_beanie(file_id)
+    except NoFile as error:
+        raise HTTPException(404, "Không tìm thấy file.") from error
+    except PyMongoError as error:
+        raise HTTPException(
+            503,
+            "Không thực hiện được thao tác với file trên Atlas.",
+        ) from error
 
 
 @router.patch("/{file_id}", response_model=DocumentResponse)
