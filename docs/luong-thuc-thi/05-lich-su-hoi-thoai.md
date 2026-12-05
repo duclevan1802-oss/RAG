@@ -30,9 +30,9 @@ flowchart TB
 | Mục đích | Dữ liệu được chọn |
 |---|---|
 | Hiển thị khi mở hội thoại | Mặc định 50 tin mới nhất trong trang đầu. Các trang cũ dùng `next_before_id`. |
-| Cung cấp ngữ cảnh cho chat streaming | Tối đa 10 tin có vai trò `user` hoặc `assistant`, trạng thái `completed` và nội dung khác chuỗi rỗng. Repository bỏ ID câu hỏi hiện tại để prompt chỉ gửi câu này một lần. |
+| Cung cấp ngữ cảnh cho chat streaming | Tối đa 10 tin đứng trước câu hỏi vừa lưu, có vai trò `user` hoặc `assistant`, trạng thái `completed` và nội dung khác chuỗi rỗng. |
 
-API phân trang có thể đọc các liên kết `conversation_id` kiểu chuỗi cũ hoặc `ObjectId`. Truy vấn ngữ cảnh của model xác thực câu hỏi hiện tại thuộc đúng hội thoại, rồi lọc tin nhắn theo `ObjectId` của hội thoại. Tin nhắn lưu mới dùng `ObjectId` trong MongoDB và API biểu diễn ID bằng chuỗi.
+API phân trang và truy vấn ngữ cảnh có thể đọc các liên kết `conversation_id` kiểu chuỗi cũ hoặc `ObjectId`. Tin nhắn lưu mới dùng `ObjectId` trong MongoDB và API biểu diễn ID bằng chuỗi. Khi gửi chat, route streaming gọi trực tiếp repository để lưu câu hỏi và câu trả lời. [Luồng gửi chat bằng một request](04-chat-rag-va-streaming.md)
 
 ## Bản đồ API
 

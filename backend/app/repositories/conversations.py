@@ -1,6 +1,8 @@
 # Lưu hội thoại và tin nhắn, phân trang lịch sử và chọn ngữ cảnh gửi cho model.
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+from pymongo.synchronous.client_session import ClientSession
 
 from app.core.config import settings
 from app.db.mongodb import create_mongo_client
@@ -144,6 +146,17 @@ def conversation_message_filter(
         }
     }
 
+def messages_before(anchor: dict) -> list[dict]:
+    """Lọc các tin đứng trước mốc kể cả khi nhiều tin cùng thời điểm."""
+    return [
+        {"created_at": {"$lt": anchor["created_at"]}},
+        {
+            "created_at": anchor["created_at"],
+            "$expr": {"$lt": ["$_id", {"$literal": anchor["_id"]}]},
+        },
+    ]
+
+
 # MongoDB lưu ObjectId. API đổi ID sang chuỗi để biểu diễn trong JSON.
 def message_from_mongo(document: dict) -> MessageResponse:
     created_at = document["created_at"]
@@ -167,77 +180,60 @@ def add_message(
     data: MessageCreate,
 ) -> MessageResponse:
     object_id = parse_conversation_id(conversation_id)
-
     now = datetime.now(timezone.utc)
-
     document = {
+        "_id": ObjectId(),
         "conversation_id": object_id,
         "role": data.role,
         "content": data.content,
         "thinking": data.thinking,
-        "sources": [
-            source.model_dump()
-            for source in data.sources
-        ],
+        "sources": [source.model_dump() for source in data.sources],
         "status": data.status,
         "created_at": now,
     }
 
     with create_mongo_client() as client:
         database = client[settings.mongodb_database]
+        conversations = database["conversations"]
+        messages = database["messages"]
 
-        conversation = database["conversations"].find_one(
-            {"_id": object_id}
-        )
-
-        if conversation is None:
-            raise LookupError("Không tìm thấy hội thoại.")
-
-        result = database["messages"].insert_one(document)
-
-        database["conversations"].update_one(
-            {"_id": object_id},
-            {"$set": {"updated_at": now}},
-        )
-
-        if data.role == "user":
-            first_user_filter = conversation_message_filter(
-                object_id
+        def save(session: ClientSession) -> None:
+            conversation = conversations.find_one(
+                {"_id": object_id}, {"title": 1, "updated_at": 1}, session=session,
             )
-            first_user_filter["role"] = "user"
+            if conversation is None:
+                raise LookupError("Không tìm thấy hội thoại.")
 
-            first_user_message = database["messages"].find_one(
-                first_user_filter,
-                sort=[
-                    ("created_at", 1),
-                    ("_id", 1),
-                ],
+            # Luôn cập nhật bản ghi hội thoại để transaction xóa cùng hội thoại thấy xung đột.
+            updated_at = now
+            if previous := conversation.get("updated_at"):
+                if previous.tzinfo is None:
+                    previous = previous.replace(tzinfo=timezone.utc)
+                updated_at = max(now, previous + timedelta(milliseconds=1))
+            conversations.update_one(
+                {"_id": object_id}, {"$set": {"updated_at": updated_at}}, session=session,
             )
+            messages.insert_one(document, session=session)
 
-            if (
-                first_user_message is not None
-                and first_user_message["_id"] == result.inserted_id
-            ):
-                title = data.content.strip()[
-                    :CONVERSATION_AUTO_TITLE_LENGTH
-                ]
-
-                if title:
-                    database["conversations"].update_one(
-                        {
-                            "_id": object_id,
-                            "title": CONVERSATION_DEFAULT_TITLE,
-                        },
-                        {
-                            "$set": {
-                                "title": title,
-                            }
-                        },
+            if data.role == "user" and conversation.get("title") == CONVERSATION_DEFAULT_TITLE:
+                first_user = messages.find_one(
+                    {**conversation_message_filter(object_id), "role": "user"},
+                    {"_id": 1},
+                    sort=[("created_at", 1), ("_id", 1)],
+                    session=session,
+                )
+                if first_user is not None and first_user["_id"] == document["_id"]:
+                    conversations.update_one(
+                        {"_id": object_id},
+                        {"$set": {"title": data.content[:CONVERSATION_AUTO_TITLE_LENGTH]}},
+                        session=session,
                     )
 
-    document["_id"] = result.inserted_id
+        with client.start_session() as session:
+            session.with_transaction(save)
 
     return message_from_mongo(document)
+
 
 def list_messages(
     conversation_id: str,
@@ -298,13 +294,7 @@ def list_message_page(
             if anchor is None:
                 raise LookupError("Không tìm thấy mốc tải tin nhắn trong hội thoại.")
 
-            message_filter["$or"] = [
-                {"created_at": {"$lt": anchor["created_at"]}},
-                {
-                    "created_at": anchor["created_at"],
-                    "$expr": {"$lt": ["$_id", {"$literal": anchor["_id"]}]},
-                },
-            ]
+            message_filter["$or"] = messages_before(anchor)
 
         documents = list(
             collection.find(message_filter)
@@ -365,10 +355,8 @@ def list_recent_messages_for_llm(
         current_message = (
             messages_collection.find_one(
                 {
-                    "_id":
-                        current_message_object_id,
-                    "conversation_id":
-                        conversation_object_id,
+                    **conversation_message_filter(conversation_object_id),
+                    "_id": current_message_object_id,
                     "role": "user",
                 }
             )
@@ -384,13 +372,8 @@ def list_recent_messages_for_llm(
             messages_collection
             .find(
                 {
-                    "conversation_id":
-                        conversation_object_id,
-
-                    "_id": {
-                        "$ne":
-                            current_message_object_id,
-                    },
+                    **conversation_message_filter(conversation_object_id),
+                    "$or": messages_before(current_message),
 
                     "role": {
                         "$in": [

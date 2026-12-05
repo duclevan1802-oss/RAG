@@ -20,40 +20,20 @@ class ChatRequest(BaseModel):
     question: QuestionText
 
 
-class ChatResponse(BaseModel):
-    content: str
-    done_reason: str | None = None
+class RagStreamRequest(ChatRequest):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-class RagChatRequest(BaseModel):
-    model_config = ConfigDict(
-        str_strip_whitespace=True, 
-        extra="forbid"
-    )
-
-    question: QuestionText
-    knowledge_base_id: str | None = Field(
-        default=None, 
-        min_length=1, 
-        max_length=100)
-
-    conversation_id: str = Field(
-        min_length=24,
-        max_length=24,
-    )
-
-    # ID của câu hỏi đã lưu, dùng để lấy lịch sử trước lượt hỏi hiện tại.
-    current_message_id: str = Field(
-        min_length=24,
-        max_length=24,
-    )
-
-class RagChatResponse(ChatResponse):
-    sources: list[RetrievedChunk] = Field(default_factory=list)
+    knowledge_base_id: str | None = Field(default=None, min_length=1, max_length=100)
+    conversation_id: str | None = Field(default=None, min_length=24, max_length=24)
 
 
 # Một dòng phản hồi có thể mang nguồn, trạng thái, phần suy nghĩ, token, lỗi hoặc tín hiệu kết thúc.
 class RagStreamEvent(BaseModel):
-    type: Literal["sources", "progress", "thinking", "token", "done", "error"]
+    type: Literal["started", "sources", "progress", "thinking", "token", "done", "error"]
     content: str | None = None
     sources: list[RetrievedChunk] | None = None
     done_reason: str | None = None
+    conversation_id: str | None = None
+    user_message_id: str | None = None
+    assistant_message_id: str | None = None
+    title: str | None = None

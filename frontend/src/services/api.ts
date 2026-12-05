@@ -1,7 +1,12 @@
 // Tập trung các lời gọi FastAPI và đọc phản hồi JSON thường hoặc luồng NDJSON.
 
 import type {Document, DocumentStatus, KnowledgeBase,} from '../types/document';
-import type {ConversationFromApi, MessageFromApi, MessagePageFromApi, RagChatResponse, RagStreamEvent, MessageCreateRequest} from '../types/chat';
+import type {
+  ConversationFromApi,
+  MessagePageFromApi,
+  RagChatResponse,
+  RagStreamEvent,
+} from '../types/chat';
 
 
 // Dùng địa chỉ từ cấu hình Vite và bỏ dấu gạch cuối để ghép đường dẫn endpoint.
@@ -194,8 +199,7 @@ export async function sendRagQuestion(
 export async function streamRagQuestion(
   question: string,
   knowledgeBaseId: string,
-  conversationId: string,
-  currentMessageId: string,
+  conversationId: string | null,
   onEvent: (event: RagStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -207,7 +211,6 @@ export async function streamRagQuestion(
       question,
       knowledge_base_id: knowledgeBaseId || null,
       conversation_id: conversationId,
-      current_message_id: currentMessageId,
     }),
   });
   if (!response.ok) {
@@ -223,12 +226,11 @@ export async function streamRagQuestion(
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  let completed = false;
+  let finished = false;
   function handleLine(line: string) {
     if (!line.trim()) return;
     const event = JSON.parse(line) as RagStreamEvent;
-    if (event.type === 'error') throw new Error(event.content);
-    if (event.type === 'done') completed = true;
+    if (event.type === 'done' || event.type === 'error') finished = true;
     onEvent(event);
   }
   try {
@@ -244,8 +246,8 @@ export async function streamRagQuestion(
     }
     buffer += decoder.decode();
     if (buffer.trim()) handleLine(buffer);
-    // Sự kiện done xác nhận backend đã báo kết thúc. Hết dữ liệu trước done là luồng bị ngắt.
-    if (!completed) throw new Error('Luồng trả lời bị ngắt trước khi hoàn tất.');
+    // Luồng phải kết thúc bằng done hoặc error để giao diện biết kết quả của lượt gửi.
+    if (!finished) throw new Error('Luồng trả lời bị ngắt trước khi hoàn tất.');
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
@@ -275,64 +277,6 @@ export async function getConversationMessagePage(
 
   if (!response.ok) {
     throw new Error('Không tải được tin nhắn của hội thoại.');
-  }
-
-  return response.json();
-}
-
-export async function createConversation(
-  content: string,
-): Promise<{
-  conversation: ConversationFromApi;
-  message: MessageFromApi;
-}> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/conversations`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ content }),
-    },
-  );
-
-  if (!response.ok) {
-    throw new Error('Không tạo được hội thoại.');
-  }
-
-  return response.json();
-}
-
-export async function saveConversationMessage(
-  conversationId: string,
-  message: MessageCreateRequest,
-): Promise<MessageFromApi> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/conversations/${encodeURIComponent(conversationId)}/messages`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(message),
-    },
-  );
-
-  if (!response.ok) {
-    let errorMessage = 'Không lưu được tin nhắn.';
-
-    try {
-      const body = await response.json();
-
-      if (typeof body.detail === 'string') {
-        errorMessage = body.detail;
-      }
-    } catch {
-      // Giữ thông báo mặc định nếu không đọc được JSON.
-    }
-
-    throw new Error(errorMessage);
   }
 
   return response.json();

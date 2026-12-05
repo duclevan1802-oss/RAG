@@ -38,7 +38,7 @@ flowchart LR
 | [Khởi động và frontend](01-khoi-dong-va-frontend.md) | [Khởi động ứng dụng](diagram/01-khoi-dong.svg) · [Tải dữ liệu frontend](diagram/02-tai-frontend.svg) |
 | [Kho tài liệu](02-kho-tai-lieu.md) | [Tạo và mở bộ tài liệu](diagram/03-mo-kho-tai-lieu.svg) · [Xóa file](diagram/04-xoa-file.svg) |
 | [Tải lên và lập chỉ mục](03-tai-len-va-lap-chi-muc.md) | [Lưu và lập chỉ mục](diagram/05-tai-len-va-lap-chi-muc.svg) · [Xử lý nội dung và lỗi](diagram/06-xu-ly-noi-dung-va-loi.svg) |
-| [Chat RAG và streaming](04-chat-rag-va-streaming.md) | [Gửi câu hỏi và nhận stream](diagram/07-chat-rag-va-streaming.svg) · [Truy xuất nguồn](diagram/08-truy-xuat-rag.svg) |
+| [Chat RAG và streaming](04-chat-rag-va-streaming.md) | [Luồng gửi chat hiện tại](04-chat-rag-va-streaming.md#từ-lúc-bấm-gửi-đến-lúc-có-câu-trả-lời) · [Truy xuất nguồn](diagram/08-truy-xuat-rag.svg) |
 | [Lịch sử hội thoại](05-lich-su-hoi-thoai.md) | [Tạo, tải và xóa hội thoại](diagram/09-lich-su-hoi-thoai.svg) |
 | [Dữ liệu và vận hành](06-du-lieu-va-van-hanh.md) | [Quan hệ dữ liệu](diagram/10-quan-he-du-lieu.svg) · [Chuyển ID cũ sang ObjectId](diagram/11-migration-objectid.svg) |
 

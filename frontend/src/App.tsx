@@ -7,8 +7,19 @@ import KnowledgeBasePage from './pages/KnowledgeBasePage';
 import KnowledgeBaseDetailPage from './pages/KnowledgeBaseDetailPage';
 import Icon from './components/Icon';
 import type { DocumentListState, KnowledgeBase } from './types/document';
-import type { Attachment, Conversation, MessageFromApi, RagSourceFromApi, Source } from './types/chat';
-import {checkHealth, getDocuments, getKnowledgeBases, uploadDocument, deleteDocument, createKnowledgeBase, streamRagQuestion, getConversations, getConversationMessagePage, createConversation, saveConversationMessage, deleteConversation,} from './services/api';
+import type { Attachment, Conversation, RagSourceFromApi, RagStreamEvent, Source } from './types/chat';
+import {
+  checkHealth,
+  createKnowledgeBase,
+  deleteConversation,
+  deleteDocument,
+  getConversationMessagePage,
+  getConversations,
+  getDocuments,
+  getKnowledgeBases,
+  streamRagQuestion,
+  uploadDocument,
+} from './services/api';
 import constants from '../../shared/constants.json';
 
 function requestWorkspaceOverview() {
@@ -390,267 +401,146 @@ async function send(
   content: string,
   attachments: Attachment[],
   knowledgeBaseId: string,
-) 
-{
+) {
   if (!content.trim()) return;
-
   if (sendingRef.current) {
-    setHistoryError(
-      'Hãy đợi câu trả lời hiện tại hoàn tất.',
-    );
+    setHistoryError('Hãy đợi câu trả lời hiện tại hoàn tất.');
     return;
   }
 
   sendingRef.current = true;
   setHistoryError('');
+  const initialId = active.id;
+  const submittedDraft = active.draft;
+  const controller = new AbortController();
+  streamControllerRef.current = controller;
 
-// Giữ bản nháp lúc bấm gửi để nhận biết người dùng có gõ thêm trong lúc chờ lưu hay không.
-const submittedDraft = active.draft;
-let conversationId = active.id;
+  let started: Extract<RagStreamEvent, { type: 'started' }> | undefined;
+  let answer = '';
+  let thinking = '';
+  let sources: Source[] = [];
+  let streamProgress: string | undefined;
+  let renderFrame: number | null = null;
 
-try {
-  let savedUserMessage:
-    MessageFromApi;
+  function renderAssistant(streaming: boolean, assistantId?: string) {
+    if (renderFrame !== null) {
+      cancelAnimationFrame(renderFrame);
+      renderFrame = null;
+    }
+    if (!started) return;
 
-  if (conversationId === null) {
-    const started =
-      await createConversation(content);
+    const { conversation_id, user_message_id } = started;
+    const update = {
+      content: answer,
+      thinking,
+      streaming,
+      streamProgress: streaming ? streamProgress : undefined,
+      sources,
+    };
 
-    const createdConversation =
-      started.conversation;
-
-    conversationId =
-      createdConversation.id;
-
-    savedUserMessage =
-      started.message;
-
-    // Bản nháp là conversation duy nhất
-    // có id bằng null.
-    setConversations(old =>
-      old.map(conversation =>
-        conversation.id === null
-          ? {
-              ...conversation,
-              id:
-                createdConversation.id,
-              title:
-                createdConversation.title,
-            }
-          : conversation,
-      ),
-    );
-
-    setActiveId(current => current === null ? createdConversation.id : current);
-  } else {
-    savedUserMessage =
-      await saveConversationMessage(
-        conversationId,
-        {
-          role: 'user',
-          content,
-        },
-      );
+    setConversations(old => old.map(conversation => {
+      if (conversation.id !== conversation_id) return conversation;
+      return {
+        ...conversation,
+        messages: conversation.messages.map(message => (
+          message.id === null &&
+          message.role === 'assistant' &&
+          message.replyToMessageId === user_message_id
+        ) ? { ...message, ...update, id: assistantId ?? null } : message),
+      };
+    }));
   }
 
-  if (conversationId === null) {
-    throw new Error(
-      'Backend chưa trả về ID hội thoại.',
-    );
+  function showStreamError(detail: string, assistantId?: string) {
+    if (!started) {
+      setHistoryError(detail);
+      return;
+    }
+    answer += `${answer ? '\n\n' : ''}Có lỗi: ${detail}`;
+    renderAssistant(false, assistantId);
   }
 
-  const savedConversationId:
-    string = conversationId;
-    // Gắn ô trả lời tạm với ID câu hỏi để cập nhật đúng tin trong suốt luồng.
-    const replyToMessageId = savedUserMessage.id;
-    setConversations(old =>
-      old.map(conversation =>
-        conversation.id !== savedConversationId
-          ? conversation
-          : {
+  try {
+    await streamRagQuestion(content, knowledgeBaseId, initialId, event => {
+      switch (event.type) {
+        case 'started':
+          started = event;
+          setStreamConversationId(event.conversation_id);
+          setConversations(old => old.filter(conversation => (
+            initialId !== null || conversation.id !== event.conversation_id
+          )).map(conversation => {
+            if (conversation.id !== initialId) return conversation;
+            return {
               ...conversation,
+              id: event.conversation_id,
+              title: event.title ?? conversation.title,
               draft: conversation.draft === submittedDraft ? '' : conversation.draft,
               messages: [
                 ...conversation.messages,
-                {
-                  id: savedUserMessage.id,
+                { id: event.user_message_id,
                   role: 'user',
-                  content: savedUserMessage.content,
-                  attachments,
+                  content,
+                  attachments
                 },
                 {
                   id: null,
                   role: 'assistant',
-                  replyToMessageId,
+                  replyToMessageId: event.user_message_id,
                   content: '',
-                  thinking: '',
                   streaming: true,
-                  sources: [],
                 },
               ],
-            },
-      ),
-    );
-
-    let answer = '';
-    let thinking = '';
-    let sources: RagSourceFromApi[] = [];
-    let visibleSources: Source[] = [];
-    let streamProgress: string | undefined;
-    let renderFrame: number | null = null;
-
-    function renderAssistant(streaming: boolean) {
-      if (renderFrame !== null) {
-        cancelAnimationFrame(renderFrame);
-        renderFrame = null;
+            };
+          }));
+          if (initialId === null) {
+            setActiveId(current => current === null ? event.conversation_id : current);
+          }
+          return;
+        case 'sources':
+          sources = displaySources(event.sources.map((source, index) => ({
+            ...source,
+            source_number: source.source_number ?? index + 1,
+          })));
+          break;
+        case 'progress':
+          streamProgress = event.content;
+          break;
+        case 'thinking':
+          thinking += event.content;
+          break;
+        case 'token':
+          answer += event.content;
+          break;
+        case 'done':
+          renderAssistant(false, event.assistant_message_id);
+          return;
+        case 'error':
+          showStreamError(event.content, event.assistant_message_id);
+          return;
       }
 
-      const update = {
-        content: answer,
-        thinking,
-        streaming,
-        streamProgress: streaming ? streamProgress : undefined,
-        sources: visibleSources,
-      };
-
-      setConversations(old => old.map(conversation => {
-        if (conversation.id !== savedConversationId) return conversation;
-        return {
-          ...conversation,
-          messages: conversation.messages.map(message => (
-            message.id === null &&
-            message.role === 'assistant' &&
-            message.replyToMessageId === replyToMessageId
-          ) ? { ...message, ...update } : message),
-        };
-      }));
-    }
-
-    let answerStatus: 'completed' | 'failed' = 'completed';
-    const controller = new AbortController();
-    streamControllerRef.current = controller;
-    setStreamConversationId(savedConversationId);
-    try {
-      await streamRagQuestion(
-        content,
-        knowledgeBaseId,
-        savedConversationId,
-        savedUserMessage.id,
-        event => {
-          switch (event.type) {
-            case 'progress':
-              streamProgress = event.content;
-              break;
-            case 'thinking':
-              thinking += event.content;
-              break;
-            case 'token':
-              answer += event.content;
-              break;
-            case 'sources':
-              sources = event.sources.map((source, index) => ({
-                ...source,
-                source_number: source.source_number ?? index + 1,
-              }));
-              visibleSources = displaySources(sources);
-              return;
-            case 'done':
-              if (event.done_reason === 'length') {
-                answer += '\n\n[Câu trả lời đã đạt giới hạn độ dài.]';
-              }
-              renderAssistant(false);
-              return;
-            case 'error':
-              return;
-          }
-
-          // Gom các đoạn stream đến liên tiếp để React cập nhật tối đa một lần cho mỗi khung hình.
-          if (renderFrame === null) {
-            renderFrame = requestAnimationFrame(() => {
-              renderFrame = null;
-              renderAssistant(true);
-            });
-          }
-        },
-        controller.signal,
-      );
-    } catch (error) {
-      const stopped = controller.signal.aborted;
-
-      if (stopped) {
-        answer = answer.trim()
-          ? `${answer}\n\n[Đã dừng tạo]`
-          : 'Đã dừng tạo.';
-      } else {
-        answerStatus = 'failed';
-
-        const errorMessage = error instanceof Error
-          ? error.message
-          : 'Không nhận được câu trả lời.';
-
-        answer += `${answer ? '\n\n' : ''}Có lỗi: ${errorMessage}`;
+      // Gom các sự kiện đến liên tiếp thành một lần cập nhật giao diện mỗi khung hình.
+      if (renderFrame === null) {
+        renderFrame = requestAnimationFrame(() => {
+          renderFrame = null;
+          renderAssistant(true);
+        });
       }
-
-      renderAssistant(false);
-      // Nếu người dùng dừng, phần đã nhận vẫn hiển thị trong phiên. Nhánh này kết thúc trước bước lưu AI.
-      if (stopped) return;
-    } finally {
-      streamControllerRef.current = null;
-      setStreamConversationId(null);
-    }      
-
-  
-    try {
-      // Frontend lưu câu trả lời, nội dung suy nghĩ và nguồn sau khi nhận xong luồng.
-      const savedAssistant = await saveConversationMessage(
-          savedConversationId,
-        {
-          role: 'assistant',
-          content: answer,
-          thinking: thinking || null,
-          sources,
-          status: answerStatus,
-        },
-      );
-
-     
-      setConversations(old =>
-        old.map(conversation => {
-          if (conversation.id !== savedConversationId){
-            return conversation;
-          }
-
-          return {
-            ...conversation,
-            messages: conversation.messages.map(message =>
-              message.id === null &&
-              message.role === 'assistant' &&
-              message.replyToMessageId === replyToMessageId
-                ? {
-                    ...message,
-                    id: savedAssistant.id,
-                    streaming: false,
-                  }
-                : message,
-            ),
-          };
-        }),
-      );
-    } catch {
-      setHistoryError(
-        'Đã nhận câu trả lời nhưng chưa lưu được vào lịch sử.',
-      );
-    }
+    }, controller.signal);
   } catch (error) {
-    setHistoryError(
-      error instanceof Error
-        ? error.message
-        : 'Không lưu được câu hỏi.',
-    );
+    if (controller.signal.aborted) {
+      answer = answer.trim() ? `${answer}\n\n[Đã dừng tạo]` : 'Đã dừng tạo.';
+      renderAssistant(false);
+    } else {
+      showStreamError(error instanceof Error ? error.message : 'Không nhận được câu trả lời.');
+    }
   } finally {
+    streamControllerRef.current = null;
+    setStreamConversationId(null);
     sendingRef.current = false;
   }
 }
+
 const chatContent =
   active.messagesState === 'error' ? (
     <div className="chat-load-state">

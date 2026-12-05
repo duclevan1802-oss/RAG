@@ -41,10 +41,11 @@ export interface RagChatResponse {
 }
 
 export type RagStreamEvent =
+  | { type: 'started'; conversation_id: string; user_message_id: string; title?: string }
   | { type: 'sources'; sources: RagSourceFromApi[] }
   | { type: 'progress' | 'thinking' | 'token'; content: string }
-  | { type: 'done'; done_reason?: string }
-  | { type: 'error'; content: string };
+  | { type: 'done'; assistant_message_id: string; done_reason?: string }
+  | { type: 'error'; content: string; assistant_message_id?: string };
 
 export interface ConversationFromApi {
   id: string;
@@ -68,12 +69,4 @@ export interface MessageFromApi {
 export interface MessagePageFromApi {
   messages: MessageFromApi[];
   next_before_id: string | null;
-}
-
-export interface MessageCreateRequest {
-  role: 'user' | 'assistant';
-  content: string;
-  thinking?: string | null;
-  sources?: RagSourceFromApi[];
-  status?: 'completed' | 'failed';
 }

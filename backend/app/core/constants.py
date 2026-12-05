@@ -20,3 +20,4 @@ MESSAGE_MAX_LENGTH = _constants["message_max_length"]
 CONVERSATION_AUTO_TITLE_LENGTH = _constants["conversation_auto_title_length"]
 RETRIEVAL_MAX_DISTANCE = (_constants[ "retrieval_max_distance"])
 RETRIEVAL_MIN_TEXT_LENGTH = (_constants["retrieval_min_text_length"])
+BATCH_SIZE = 8

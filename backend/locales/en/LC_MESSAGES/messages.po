@@ -1,0 +1,86 @@
+# English translations for PROJECT.
+# Copyright (C) 2026 ORGANIZATION
+# This file is distributed under the same license as the PROJECT project.
+# FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PROJECT VERSION\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-02 19:17+0700\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language: en\n"
+"Language-Team: en <LL@li.org>\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+msgid "Chưa kết nối được với MôngDB. Kiểm tra URI và IP Access List"
+msgstr "Cannot connect to MongoDB. Check URI and IP Access List"
+
+msgid "Chỉ nhận PDF, DOCX, PNG và JPG."
+msgstr "Only PDF, DOCX, PNG, and JPG are accepted"
+
+msgid "File không còn tồn tại."
+msgstr "File no longer exists"
+
+msgid "File đang trống."
+msgstr "File is empty"
+
+msgid "Groq phản hồi quá thời gian chờ."
+msgstr "Groq timed out"
+
+msgid "Groq đã chạm hạn mức. Hãy thử lại sau."
+msgstr "Groq has hit its quota. Try again later"
+
+msgid "Hiện hỗ trợ trích xuất nội dung PDF và DOCX."
+msgstr "Currently supports extracting content from PDF and DOCX"
+
+msgid "ID bộ tài liệu không hợp lệ."
+msgstr "Invalid document bundle ID"
+
+msgid "ID file không hợp lệ."
+msgstr "Invalid file ID."
+
+msgid "Không kết nối được MongoDB."
+msgstr "Unable to connect to MongoDB."
+
+msgid "Không lưu được dữ liệu lên Atlas."
+msgstr "Unable to save data to Atlas."
+
+msgid "Không lấy được câu trả lời từ Groq."
+msgstr "Unable to retrieve answer from Groq."
+
+msgid "Không lấy được danh sách file."
+msgstr "Unable to retrieve file list."
+
+msgid "Không thực hiện được thao tác ChromaDB. Hãy thử lại."
+msgstr "Unable to perform ChromaDB operation. Please try again."
+
+msgid "Không thực hiện được thao tác MongoDB."
+msgstr "Unable to perform MongoDB operation."
+
+msgid "Không thực hiện được thao tác với file trên Atlas."
+msgstr "Unable to perform file operation on Atlas."
+
+msgid "Không tìm thấy bộ tài liệu."
+msgstr "Document set not found."
+
+msgid "Không tìm thấy file."
+msgstr "File not found."
+
+msgid "Không đọc được chunk từ MongoDB."
+msgstr "Unable to read chunk from MongoDB."
+
+msgid "Không đọc được file từ Atlas."
+msgstr "Unable to read file from Atlas."
+
+msgid "Model chưa tạo được câu trả lời cuối."
+msgstr "Model has not generated a final answer."
+
+msgid "Tên bộ tài liệu đã tồn tại."
+msgstr "Document set name already exists."
+

@@ -17,7 +17,7 @@ from pymongo import AsyncMongoClient
 
 from app.schemas.knowledge_base import KnowledgeBaseRecord
 from app.services.gridfs_file import GridFSFile
-
+from app.core.i18n import setup_i18n
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -42,7 +42,7 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
-
+setup_i18n(app)
 # Cho phép trình duyệt gọi API từ các địa chỉ giao diện khai báo trong CORS_ORIGINS.
 app.add_middleware(
     CORSMiddleware,
