@@ -1,6 +1,7 @@
 // Hiển thị một tin nhắn, phần suy nghĩ và nguồn của câu trả lời AI.
 
 import { lazy, memo, Suspense, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Message } from '../../types/chat';
 import AttachmentList from './AttachmentList';
 import SourcePanel from './SourcePanel';
@@ -19,6 +20,7 @@ const AnswerMarkdown = lazy(() =>
 );
 
 export default memo(function MessageBubble({ message }: { message: Message }) {
+  const { t } = useTranslation();
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const user = message.role === 'user';
   const hasAnswer = Boolean(message.content.trim());
@@ -43,7 +45,7 @@ export default memo(function MessageBubble({ message }: { message: Message }) {
           <details className="thinking">
             <summary>
               {isThinking ? activityDots : <Icon name="spark" size={15} />}
-              {isThinking ? 'Đang suy nghĩ…' : 'Quá trình suy nghĩ'}
+              {isThinking ? t('chat.message.thinking') : t('chat.message.thinkingProcess')}
               <span className="thinking-chevron"><Icon name="chevron" size={15} /></span>
             </summary>
             <p>{message.thinking}</p>
@@ -52,12 +54,12 @@ export default memo(function MessageBubble({ message }: { message: Message }) {
         {isThinking && !showThinking && (
           <p className="message-progress" role="status">
             {activityDots}
-            {message.streamProgress ?? 'Đang tạo câu trả lời…'}
+            {message.streamProgress ?? t('chat.message.generating')}
           </p>
         )}
         {(user || hasAnswer) && (
           <div className="message-bubble">
-            {user && <strong className="message-author">Bạn</strong>}
+            {user && <strong className="message-author">{t('chat.message.you')}</strong>}
             {hasAnswer && (user ? <PlainMessage content={message.content} /> : (
               <Suspense fallback={<PlainMessage content={message.content} streaming={message.streaming} />}>
                 <AnswerMarkdown content={message.content} streaming={message.streaming} />
@@ -69,10 +71,10 @@ export default memo(function MessageBubble({ message }: { message: Message }) {
               <div className="message-actions">
                 <button className="copy-answer" type="button" onClick={copyAnswer}>
                   <Icon name={copyStatus === 'copied' ? 'check' : 'copy'} size={16} />
-                  {copyStatus === 'copied' ? 'Đã sao chép' : 'Sao chép'}
+                  {copyStatus === 'copied' ? t('chat.message.copied') : t('chat.message.copy')}
                 </button>
-                {copyStatus === 'error' && <small className="error" role="status">Không sao chép được. Hãy chọn văn bản để sao chép.</small>}
-                {copyStatus === 'copied' && <span className="sr-only" role="status">Đã sao chép câu trả lời</span>}
+                {copyStatus === 'error' && <small className="error" role="status">{t('chat.message.copyError')}</small>}
+                {copyStatus === 'copied' && <span className="sr-only" role="status">{t('chat.message.copiedSr')}</span>}
               </div>
             )}
           </div>

@@ -1,6 +1,7 @@
 // Nhận file từ hộp chọn hoặc thao tác kéo thả trong kho tài liệu.
 
 import { useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import Icon from '../Icon';
 import constants from '../../../../shared/constants.json';
 
@@ -9,6 +10,7 @@ const maxSizeMb = constants.max_file_size_bytes / 1024 / 1024;
 export default function UploadZone({
   onSelect, uploading,
 }: { onSelect: (files: File[]) => void; uploading: boolean }) {
+  const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -21,7 +23,7 @@ export default function UploadZone({
       file.size <= constants.max_file_size_bytes,
     );
     setError(valid.length < files.length
-      ? 'Chỉ nhận PDF, DOCX, PNG hoặc JPG, tối đa ' + maxSizeMb + ' MB mỗi tệp.'
+      ? t('documents.upload.invalidFiles', { maxMb: maxSizeMb })
       : '');
     if (valid.length) onSelect(valid);
   }
@@ -45,13 +47,13 @@ export default function UploadZone({
       >
         <span className="upload-icon"><Icon name="upload" size={24} /></span>
         <div className="upload-copy">
-          <h2>Thêm tài liệu</h2>
-          <p>Kéo thả hoặc chọn file từ máy. Tối đa {maxSizeMb} MB mỗi tệp.</p>
-          <small>PDF và DOCX hỗ trợ tìm kiếm. Ảnh cần OCR.</small>
+          <h2>{t('documents.upload.heading')}</h2>
+          <p>{t('documents.upload.dropHint', { maxMb: maxSizeMb })}</p>
+          <small>{t('documents.upload.ocrHint')}</small>
         </div>
         <button className="secondary" type="button" disabled={uploading} onClick={() => input.current?.click()}>
           <Icon name={uploading ? 'history' : 'plus'} size={18} />
-          {uploading ? 'Đang tải…' : 'Chọn tệp'}
+          {uploading ? t('documents.upload.uploading') : t('documents.upload.chooseFiles')}
         </button>
         <input
           ref={input}

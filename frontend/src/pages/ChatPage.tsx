@@ -1,8 +1,8 @@
-// Bố trí màn hình chat, chọn nguồn tài liệu và quản lý vị trí cuộn của hội thoại.
+// Bố trí màn hình chat và quản lý vị trí cuộn của hội thoại.
 
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Conversation, Attachment } from '../types/chat';
-import type { KnowledgeBase } from '../types/document';
 import MessageList from '../components/chat/MessageList';
 import ChatComposer from '../components/chat/ChatComposer';
 import Icon from '../components/Icon';
@@ -10,32 +10,29 @@ import BrandLogo from '../components/BrandLogo';
 
 interface Props {
   conversation: Conversation;
-  knowledgeBases: KnowledgeBase[];
-  selectedBaseId: string;
-  onSelectBaseId: (id: string) => void;
   onDraftChange: (draft: string) => void;
   onLoadOlder: (beforeId: string, beforePrepend: () => void) => Promise<void>;
-  onSend: (content: string, attachments: Attachment[], knowledgeBaseId: string) => void;
+  onSend: (content: string, attachments: Attachment[]) => void;
   canStop: boolean;
   onStop: () => void;
 }
 
-const suggestions = [
-  { icon: 'file', title: 'Tóm tắt tài liệu', detail: 'Nắm nhanh các ý chính', prompt: 'Tóm tắt các ý chính trong tài liệu về ' },
-  { icon: 'search', title: 'Tra cứu từ tài liệu', detail: 'Tìm câu trả lời kèm nguồn', prompt: 'Tìm thông tin trong kho tài liệu về ' },
-  { icon: 'spark', title: 'Giải thích một khái niệm', detail: 'Hiểu qua ví dụ đơn giản', prompt: 'Giải thích bằng ví dụ đơn giản về ' },
-  { icon: 'layers', title: 'So sánh thông tin', detail: 'Đối chiếu giữa các tài liệu', prompt: 'So sánh thông tin trong các tài liệu về ' },
-];
+const suggestionKeys = [
+  { icon: 'file', key: 'summarize' },
+  { icon: 'search', key: 'search' },
+  { icon: 'spark', key: 'explain' },
+  { icon: 'layers', key: 'compare' },
+] as const;
 
 function isAtChatEnd(viewport: HTMLDivElement) {
   return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 4;
 }
 
 export default function ChatPage({
-  conversation, knowledgeBases, selectedBaseId, onSelectBaseId, onDraftChange, onLoadOlder, onSend, canStop, onStop,
+  conversation, onDraftChange, onLoadOlder, onSend, canStop, onStop,
 }: Props) {
+  const { t } = useTranslation();
   const draft = conversation.draft ?? '';
-  const [sourceError, setSourceError] = useState('');
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -103,14 +100,8 @@ export default function ChatPage({
   }
 
   function send(content: string, attachments: Attachment[]) {
-    const selectedBase = knowledgeBases.find(base => base.id === selectedBaseId);
-    if (selectedBaseId && !selectedBase) {
-      setSourceError('Bộ tài liệu này không còn trong danh sách. Hãy chọn bộ khác.');
-      return;
-    }
-    setSourceError('');
     jumpToLatest();
-    onSend(content, attachments, selectedBase?.id ?? '');
+    onSend(content, attachments);
   }
 
   function fillSuggestion(prompt: string) {
@@ -119,13 +110,13 @@ export default function ChatPage({
   }
 
   return (
-    <section className="chat-page" aria-label="Trò chuyện">
+    <section className="chat-page" aria-label={t('chat.ariaLabel')}>
       <header className="topbar">
         <div className="topbar-title">
           <span className="page-icon"><Icon name="chat" size={19} /></span>
-          <h1>{hasMessages ? conversation.title : 'Trò chuyện'}</h1>
+          <h1>{hasMessages ? conversation.title : t('chat.title')}</h1>
         </div>
-        <span className="model-chip" title="Mô hình chạy trên Groq">
+        <span className="model-chip" title={t('chat.modelTooltip')}>
           <Icon name="cpu" size={17} />
           GPT-OSS 20B
         </span>
@@ -135,7 +126,7 @@ export default function ChatPage({
         ref={scrollRef}
         className={'chat-scroll' + (hasMessages ? '' : ' is-empty')}
         role={hasMessages ? 'region' : undefined}
-        aria-label={hasMessages ? 'Tin nhắn' : undefined}
+        aria-label={hasMessages ? t('chat.messagesRegion') : undefined}
         tabIndex={hasMessages ? 0 : undefined}
         onScroll={hasMessages ? event => {
           const atEnd = isAtChatEnd(event.currentTarget);
@@ -146,7 +137,7 @@ export default function ChatPage({
         {olderCursor && (
           <div className="older-messages">
             <button className="secondary" type="button" onClick={loadOlder} disabled={loadingOlder}>
-              {loadingOlder ? 'Đang tải tin nhắn…' : 'Tải tin nhắn cũ hơn'}
+              {loadingOlder ? t('chat.loadingOlder') : t('chat.loadOlder')}
             </button>
           </div>
         )}
@@ -154,8 +145,12 @@ export default function ChatPage({
           <div className="welcome">
             <div className="welcome-lead">
               <div className="welcome-copy">
-                <h2>Hỏi từ <span>tài liệu</span> của bạn</h2>
-                <p>Tóm tắt nội dung, giải thích khái niệm hoặc tìm câu trả lời kèm nguồn.</p>
+                <h2>
+                  {t('chat.welcomeStart')}
+                  <span>{t('chat.welcomeHighlight')}</span>
+                  {t('chat.welcomeEnd')}
+                </h2>
+                <p>{t('chat.welcomeSubtitle')}</p>
               </div>
               <div className="welcome-visual" aria-hidden="true">
                 <span className="welcome-node welcome-node-file"><Icon name="file" size={25} /></span>
@@ -163,13 +158,17 @@ export default function ChatPage({
                 <span className="welcome-node welcome-node-chat"><Icon name="chat" size={22} /></span>
               </div>
             </div>
-            <div className="suggestions" role="group" aria-label="Gợi ý câu hỏi">
-              {suggestions.map(suggestion => (
-                <button key={suggestion.title} type="button" onClick={() => fillSuggestion(suggestion.prompt)}>
+            <div className="suggestions" role="group" aria-label={t('chat.suggestionsGroup')}>
+              {suggestionKeys.map(suggestion => (
+                <button
+                  key={suggestion.key}
+                  type="button"
+                  onClick={() => fillSuggestion(t(`chat.suggestions.${suggestion.key}Prompt`))}
+                >
                   <span className="suggestion-icon"><Icon name={suggestion.icon} size={20} /></span>
                   <span>
-                    <strong>{suggestion.title}</strong>
-                    <small>{suggestion.detail}</small>
+                    <strong>{t(`chat.suggestions.${suggestion.key}Title`)}</strong>
+                    <small>{t(`chat.suggestions.${suggestion.key}Detail`)}</small>
                   </span>
                   <span className="suggestion-arrow"><Icon name="chevron" size={16} /></span>
                 </button>
@@ -184,8 +183,8 @@ export default function ChatPage({
           <button
             className="icon-button chat-jump"
             type="button"
-            aria-label="Đến tin nhắn mới nhất"
-            title="Đến tin nhắn mới nhất"
+            aria-label={t('chat.jumpToLatest')}
+            title={t('chat.jumpToLatest')}
             onClick={() => {
               jumpToLatest();
               scrollRef.current?.focus({ preventScroll: true });
@@ -201,25 +200,7 @@ export default function ChatPage({
           onSend={send}
           canStop={canStop}
           onStop={onStop}
-          sourceControl={
-            <label className="kb-select">
-              <Icon name="book" size={17} />
-              <span>Nguồn</span>
-              <select
-                aria-label="Chọn nguồn tài liệu"
-                value={selectedBaseId}
-                onChange={event => {
-                  onSelectBaseId(event.target.value);
-                  setSourceError('');
-                }}
-              >
-                <option value="">Tất cả bộ tài liệu</option>
-                {knowledgeBases.map(base => <option key={base.id} value={base.id}>{base.name}</option>)}
-              </select>
-            </label>
-          }
         />
-        {sourceError && <p className="error composer-error" role="alert">{sourceError}</p>}
       </div>
     </section>
   );

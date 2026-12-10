@@ -5,15 +5,15 @@ from contextlib import aclosing
 
 from bson import ObjectId
 from chromadb.errors import ChromaError
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from groq import APIError, APITimeoutError, RateLimitError
 from pymongo.errors import PyMongoError
 from starlette.concurrency import run_in_threadpool
 
 from app.api.routes.auth import CurrentOwnerId
+from app.core.errors import ApiError
 from app.repositories.conversations import add_message, create_conversation, list_recent_messages_for_llm
-from app.repositories.knowledge_bases import find_knowledge_base_by_id
 from app.schemas.chat import (
     RagStreamEvent,
     RagStreamRequest,
@@ -36,15 +36,9 @@ logger = logging.getLogger(__name__)
 async def chat_with_documents_stream(
     body: RagStreamRequest, request: Request, owner_id: CurrentOwnerId,
 ) -> StreamingResponse:
-    knowledge_base_id = body.knowledge_base_id
     title = None
 
     try:
-        if knowledge_base_id is not None:
-            if not ObjectId.is_valid(knowledge_base_id):
-                raise HTTPException(400, "ID bộ tài liệu không hợp lệ.")
-            base = await run_in_threadpool(find_knowledge_base_by_id, knowledge_base_id)
-            knowledge_base_id = base.id
         # Nếu không có conversation_id, tạo một conversation mới để lưu câu hỏi.
         if body.conversation_id is None:
             started = await run_in_threadpool(
@@ -60,11 +54,11 @@ async def chat_with_documents_stream(
                 MessageCreate(role="user", content=body.question),
             )
     except ValueError as error:
-        raise HTTPException(400, str(error)) from error
+        raise ApiError(400, "CONV_INVALID_REQUEST", str(error)) from error
     except LookupError as error:
-        raise HTTPException(404, str(error)) from error
+        raise ApiError(404, "CONV_NOT_FOUND", str(error)) from error
     except PyMongoError as error:
-        raise HTTPException(503, "Không kết nối được MongoDB.") from error
+        raise ApiError(503, "DB_MONGODB_UNAVAILABLE", "Không kết nối được MongoDB.") from error
     
     async def generate() -> AsyncIterator[str]:
         # Trả ID ngay sau khi lưu để giao diện nhận được cả khi RAG hoặc Groq gặp lỗi.
@@ -74,7 +68,7 @@ async def chat_with_documents_stream(
             user_message_id=question.id,
             title=title,
         ).model_dump_json(exclude_none=True) + "\n"
-        async with aclosing(stream_chat_answer(owner_id, question, knowledge_base_id, request)) as events:
+        async with aclosing(stream_chat_answer(owner_id, question, request)) as events:
             async for event in events:
                 yield event.model_dump_json(exclude_none=True) + "\n"
 
@@ -86,7 +80,7 @@ async def chat_with_documents_stream(
 
 
 async def stream_chat_answer(
-    owner_id: ObjectId, question: MessageResponse, knowledge_base_id: str | None, request: Request,
+    owner_id: ObjectId, question: MessageResponse, request: Request,
 ) -> AsyncIterator[RagStreamEvent]:
     conversation_id = question.conversation_id
     chunks: list[RetrievedChunk] = []
@@ -97,11 +91,15 @@ async def stream_chat_answer(
         if not is_casual_message(question.content):
             search_query = build_retrieval_query(question.content, history)
             chunks = await run_in_threadpool(
-                search_document_chunks, search_query, knowledge_base_id, 3,
+                search_document_chunks, search_query, owner_id, 3,
             )
     except (ChromaError, LookupError, PyMongoError, ValueError):
         logger.exception("Could not prepare RAG context for %s", conversation_id)
-        yield RagStreamEvent(type="error", content="Không chuẩn bị được ngữ cảnh trả lời.")
+        yield RagStreamEvent(
+            type="error",
+            error_code="CHAT_CONTEXT_FAILED",
+            content="Không chuẩn bị được ngữ cảnh trả lời.",
+        )
         return
 
     yield RagStreamEvent(type="sources", sources=chunks)
@@ -113,6 +111,7 @@ async def stream_chat_answer(
     thinking_parts: list[str] = []
     done_reason = None
     error_detail = None
+    error_code = None
 
     try:
         async with aclosing(stream_groq(prompt, history)) as events:
@@ -128,13 +127,17 @@ async def stream_chat_answer(
         if done_reason is None:
             raise GroqResponseError("Luồng trả lời bị ngắt trước khi hoàn tất.")
     except RateLimitError:
+        error_code = "CHAT_RATE_LIMITED"
         error_detail = "Groq đã chạm hạn mức. Hãy thử lại sau."
     except APITimeoutError:
+        error_code = "CHAT_TIMEOUT"
         error_detail = "Groq phản hồi quá thời gian chờ."
     except GroqResponseError as error:
+        error_code = "CHAT_RESPONSE_ERROR"
         error_detail = str(error)
     except APIError:
         logger.exception("Groq request failed for %s", conversation_id)
+        error_code = "CHAT_PROVIDER_ERROR"
         error_detail = "Không lấy được câu trả lời từ Groq."
 
     if done_reason == "length":
@@ -165,11 +168,20 @@ async def stream_chat_answer(
         )
     except (LookupError, PyMongoError, ValueError):
         logger.exception("Could not save the answer for %s", conversation_id)
-        yield RagStreamEvent(type="error", content="Không lưu được câu trả lời vào lịch sử.")
+        yield RagStreamEvent(
+            type="error",
+            error_code="CHAT_SAVE_FAILED",
+            content="Không lưu được câu trả lời vào lịch sử.",
+        )
         return
 
     if error_detail is not None:
-        yield RagStreamEvent(type="error", content=error_detail, assistant_message_id=saved.id)
+        yield RagStreamEvent(
+            type="error",
+            error_code=error_code,
+            content=error_detail,
+            assistant_message_id=saved.id,
+        )
     else:
         yield RagStreamEvent(
             type="done", done_reason=done_reason, assistant_message_id=saved.id,

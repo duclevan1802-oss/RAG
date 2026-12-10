@@ -1,4 +1,4 @@
-// Các kiểu TypeScript cho bộ tài liệu, file và trạng thái tải danh sách.
+// Các kiểu TypeScript cho tài liệu và trạng thái tải danh sách thư viện.
 
 export type DocumentStatus =
   | 'uploaded'
@@ -7,13 +7,14 @@ export type DocumentStatus =
   | 'ready'
   | 'failed'
   | 'deleting';
-export interface KnowledgeBase {
+
+export interface Document {
   id: string;
-  name: string;
-  description: string;
-  document_count?: number | null;
+  filename: string;
+  size: number;
+  status: DocumentStatus;
+  error?: string;
 }
-export interface Document { id: string; knowledgeBaseId: string; filename: string; size: number; status: DocumentStatus; error?: string }
 
 export type DocumentListState =
   | { status: 'loading' | 'error' }

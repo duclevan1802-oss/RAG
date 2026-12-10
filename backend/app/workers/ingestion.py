@@ -66,9 +66,13 @@ def _chunk_uploaded_document(
     return chunked
 
 
-def _discard_index(file_id: str, index_version: str | None) -> None:
+def _discard_index(
+    file_id: str,
+    index_version: str | None,
+    owner_id: str | None = None,
+) -> None:
     try:
-        delete_document_index(file_id, index_version)
+        delete_document_index(file_id, index_version, owner_id)
     except Exception:
         logger.exception("Không dọn được chỉ mục %s của file %s", index_version, file_id)
 
@@ -77,6 +81,9 @@ def _process_uploaded_document(
     document: DocumentResponse,
     content: bytes,
 ) -> DocumentResponse:
+    if not document.owner_id or not ObjectId.is_valid(document.owner_id):
+        raise IngestionError("Thiếu thông tin chủ sở hữu tài liệu.")
+
     # File đã sẵn sàng giữ trạng thái ready để RAG tiếp tục lấy nguồn cũ trong lúc xây bản mới.
     if document.status != "ready":
         document = update_document_state(document, status="processing")
@@ -93,7 +100,7 @@ def _process_uploaded_document(
         count = save_document_chunks(
             document=chunked,
             embeddings=embeddings,
-            knowledge_base_id=document.knowledge_base_id,
+            owner_id=document.owner_id,
             index_version=index_version,
         )
         # Chỉ được chuyển sang chỉ mục mới sau khi số vector khớp số đoạn văn bản.
@@ -106,19 +113,19 @@ def _process_uploaded_document(
         if publishing and not isinstance(error, DocumentBusyError):
             # A failed commit acknowledgement may mean the index is already active.
             try:
-                current = get_atlas_file_info(document.id)
+                current = get_atlas_file_info(document.id, ObjectId(document.owner_id))
             except NoFile:
-                _discard_index(document.id, index_version)
+                _discard_index(document.id, index_version, document.owner_id)
                 raise
             if current.active_index_version == index_version:
-                _discard_index(document.id, document.active_index_version)
+                _discard_index(document.id, document.active_index_version, document.owner_id)
                 return current
             if isinstance(error, PyMongoError) and error.has_error_label("UnknownTransactionCommitResult"):
                 raise
 
         # Nếu phiên bản mới thất bại, chỉ dọn vector tạo trong lần xử lý này.
         if storing_vectors:
-            _discard_index(document.id, index_version)
+            _discard_index(document.id, index_version, document.owner_id)
         if isinstance(error, DocumentBusyError):
             raise
 
@@ -135,15 +142,20 @@ def _process_uploaded_document(
             )
         return update_document_state(document, status="failed", error=message)
 
-    _discard_index(document.id, document.active_index_version)
+    _discard_index(document.id, document.active_index_version, document.owner_id)
     return ready
+
 
 def process_uploaded_document(
     document: DocumentResponse,
     content: bytes,
 ) -> DocumentResponse:
+    if not document.owner_id or not ObjectId.is_valid(document.owner_id):
+        raise IngestionError("Thiếu thông tin chủ sở hữu tài liệu.")
+
+    owner_id = ObjectId(document.owner_id)
     with document_operation(document.id):
-        current = get_atlas_file_info(document.id)
+        current = get_atlas_file_info(document.id, owner_id)
 
         if current.status == "deleting":
             raise DocumentBusyError(
@@ -155,16 +167,17 @@ def process_uploaded_document(
             content=content,
         )
 
-def reindex_document(file_id: str) -> DocumentResponse:
+
+def reindex_document(file_id: str, owner_id: ObjectId) -> DocumentResponse:
     with document_operation(file_id):
-        document = get_atlas_file_info(file_id)
+        document = get_atlas_file_info(file_id, owner_id)
 
         if document.status == "deleting":
             raise DocumentBusyError(
                 "File đang ở trạng thái xóa. Hãy hoàn tất xóa trước."
             )
 
-        _, content = read_from_atlas(document.id)
+        _, content = read_from_atlas(document.id, owner_id)
 
         return _process_uploaded_document(
             document=document,

@@ -1,12 +1,12 @@
 // Tập trung các lời gọi FastAPI và đọc phản hồi JSON thường hoặc luồng NDJSON.
 
-import type {Document, DocumentStatus, KnowledgeBase,} from '../types/document';
+import type { Document, DocumentStatus } from '../types/document';
 import type {
   ConversationFromApi,
   MessagePageFromApi,
-  RagChatResponse,
   RagStreamEvent,
 } from '../types/chat';
+import i18n, { translateApiError } from '../i18n';
 
 
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
@@ -76,6 +76,35 @@ function parseValidationDetail(detail: unknown): { message: string; fieldErrors:
   return { message: firstMessage, fieldErrors };
 }
 
+interface ApiErrorBody {
+  code?: unknown;
+  detail?: unknown;
+  params?: unknown;
+}
+
+function resolveErrorMessage(body: ApiErrorBody | null, fallbackMessage: string): string {
+  const code = typeof body?.code === 'string' ? body.code : undefined;
+  const params = body?.params && typeof body.params === 'object'
+    ? (body.params as Record<string, unknown>)
+    : undefined;
+  const detail = typeof body?.detail === 'string' ? body.detail : undefined;
+  return translateApiError(code, params, detail) || fallbackMessage;
+}
+
+async function readErrorMessage(response: Response, fallbackMessage: string): Promise<string> {
+  const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
+  if (!body) return fallbackMessage;
+  const code = typeof body.code === 'string' ? body.code : undefined;
+  const params = body.params && typeof body.params === 'object'
+    ? (body.params as Record<string, unknown>)
+    : undefined;
+  const detail = typeof body.detail === 'string' ? body.detail : undefined;
+  if (code && i18n.exists(`errors.${code}`)) {
+    return String(i18n.t(`errors.${code}`, params ?? {}));
+  }
+  return detail || fallbackMessage;
+}
+
 async function fetchConversationApi(path: string, accessToken: string, options: RequestInit = {}) {
   const buildHeaders = (token: string) => {
     const headers = new Headers(options.headers);
@@ -95,7 +124,7 @@ async function fetchConversationApi(path: string, accessToken: string, options: 
   const refreshedToken = await restoreSession().catch(() => null);
   if (!refreshedToken) {
     authTokenChangeHandler?.(null);
-    throw new Error('Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.');
+    throw new Error(String(i18n.t('errors.AUTH_SESSION_EXPIRED')));
   }
 
   authTokenChangeHandler?.(refreshedToken);
@@ -106,7 +135,7 @@ async function fetchConversationApi(path: string, accessToken: string, options: 
 
   if (response.status === 401) {
     authTokenChangeHandler?.(null);
-    throw new Error('Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.');
+    throw new Error(String(i18n.t('errors.AUTH_SESSION_EXPIRED')));
   }
 
   return response;
@@ -118,37 +147,19 @@ export async function checkHealth(signal?: AbortSignal): Promise<boolean> {
   const result = await response.json();
   return result.status === 'ok';
 }
-export async function getKnowledgeBases(): Promise<KnowledgeBase[]> {
-  const response = await fetch(`${API_BASE_URL}/api/knowledge-bases`);
-
-  if (!response.ok) {
-    throw new Error('Không tải được danh sách bộ tài liệu.');
-  }
-
-  return response.json();
-}
 interface DocumentFromApi {
   id: string;
   filename: string;
   size: number;
-  knowledge_base_id: string;
   status: DocumentStatus;
   error: string | null;
 }
 
-export async function getDocuments(
-  knowledgeBaseId: string,
-): Promise<Document[]> {
-  const params = new URLSearchParams({
-    knowledge_base_id: knowledgeBaseId,
-  });
-
-  const response = await fetch(
-    `${API_BASE_URL}/api/documents?${params}`,
-  );
+export async function getDocuments(accessToken: string): Promise<Document[]> {
+  const response = await fetchConversationApi('/api/documents', accessToken);
 
   if (!response.ok) {
-    throw new Error('Không tải được danh sách tài liệu.');
+    throw new Error(await readErrorMessage(response, String(i18n.t('documents.loadFailed'))));
   }
 
   const data: DocumentFromApi[] = await response.json();
@@ -157,41 +168,28 @@ export async function getDocuments(
     id: file.id,
     filename: file.filename,
     size: file.size,
-    knowledgeBaseId: file.knowledge_base_id,
     status: file.status,
     error: file.error ?? undefined,
   }));
 }
 
 export async function uploadDocument(
-  knowledgeBaseId: string,
+  accessToken: string,
   file: File,
 ): Promise<Document> {
-  // Gửi file và ID bộ tài liệu dưới dạng multipart. Trình duyệt tự đặt Content-Type kèm boundary.
+  // Gửi file dưới dạng multipart. Trình duyệt tự đặt Content-Type kèm boundary.
   const formData = new FormData();
-
-  formData.append('knowledge_base_id', knowledgeBaseId);
   formData.append('file', file);
 
-  const response = await fetch(`${API_BASE_URL}/api/documents`, {
+  const response = await fetchConversationApi('/api/documents', accessToken, {
     method: 'POST',
     body: formData,
   });
 
   if (!response.ok) {
-    let message = `Không tải được file "${file.name}".`;
-
-    try {
-      const body = await response.json();
-
-      if (typeof body.detail === 'string') {
-        message = body.detail;
-      }
-    } catch {
-      
-    }
-
-    throw new Error(message);
+    throw new Error(
+      await readErrorMessage(response, String(i18n.t('documents.uploadFileFailed', { name: file.name }))),
+    );
   }
 
   const data: DocumentFromApi = await response.json();
@@ -200,107 +198,31 @@ export async function uploadDocument(
     id: data.id,
     filename: data.filename,
     size: data.size,
-    knowledgeBaseId: data.knowledge_base_id,
     status: data.status,
     error: data.error ?? undefined,
   };
 }
-export async function deleteDocument(fileId: string): Promise<void> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/documents/${encodeURIComponent(fileId)}`,
+
+export async function deleteDocument(
+  accessToken: string,
+  fileId: string,
+): Promise<void> {
+  const response = await fetchConversationApi(
+    `/api/documents/${encodeURIComponent(fileId)}`,
+    accessToken,
     {
       method: 'DELETE',
     },
   );
 
   if (!response.ok) {
-    let message = 'Không xóa được tài liệu.';
-
-    try {
-      const body = await response.json();
-
-      if (typeof body.detail === 'string') {
-        message = body.detail;
-      }
-    } catch {
-     
-    }
-
-    throw new Error(message);
+    throw new Error(await readErrorMessage(response, String(i18n.t('documents.deleteFailed'))));
   }
-}
-
-export async function createKnowledgeBase(
-  name: string,
-): Promise<KnowledgeBase> {
-  const response = await fetch(`${API_BASE_URL}/api/knowledge-bases`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      name,
-      description: '',
-    }),
-  });
-
-  if (!response.ok) {
-    let message = 'Không tạo được bộ tài liệu.';
-
-    try {
-      const body = await response.json();
-
-      if (typeof body.detail === 'string') {
-        message = body.detail;
-      }
-    } catch {
-     
-    }
-
-    throw new Error(message);
-  }
-
-  return response.json();
-}
-
-export async function sendRagQuestion(
-  question: string,
-  knowledgeBaseId: string,
-): Promise<RagChatResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/chat/rag`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      question,
-      knowledge_base_id: knowledgeBaseId || null,
-    }),
-  });
-
-  if (!response.ok) {
-    let message = 'Không gửi được câu hỏi.';
-
-    try {
-      const body = await response.json();
-
-      if (typeof body.detail === 'string') {
-        message = body.detail;
-      }
-    } catch {
-      // Giữ thông báo mặc định nếu phản hồi không phải JSON.
-    }
-
-    throw new Error(message);
-  }
-
-  return response.json();
 }
 
 export async function streamRagQuestion(
   accessToken: string,
   question: string,
-  knowledgeBaseId: string,
   conversationId: string | null,
   onEvent: (event: RagStreamEvent) => void,
   signal?: AbortSignal,
@@ -311,19 +233,13 @@ export async function streamRagQuestion(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       question,
-      knowledge_base_id: knowledgeBaseId || null,
       conversation_id: conversationId,
     }),
   });
   if (!response.ok) {
-    let message = 'Không gửi được câu hỏi.';
-    try {
-      const body = await response.json();
-      if (typeof body.detail === 'string') message = body.detail;
-    } catch { /* Giữ thông báo mặc định. */ }
-    throw new Error(message);
+    throw new Error(await readErrorMessage(response, String(i18n.t('chat.message.sendFailed'))));
   }
-  if (!response.body) throw new Error('Trình duyệt không nhận được luồng dữ liệu.');
+  if (!response.body) throw new Error(String(i18n.t('chat.message.streamEmpty')));
   // Đọc byte từ cùng một request. Mỗi dòng JSON hoàn chỉnh biểu diễn một sự kiện RAG.
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -349,7 +265,7 @@ export async function streamRagQuestion(
     buffer += decoder.decode();
     if (buffer.trim()) handleLine(buffer);
     // Luồng phải kết thúc bằng done hoặc error để giao diện biết kết quả của lượt gửi.
-    if (!finished) throw new Error('Luồng trả lời bị ngắt trước khi hoàn tất.');
+    if (!finished) throw new Error(String(i18n.t('chat.message.streamInterrupted')));
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
@@ -359,7 +275,7 @@ export async function getConversations(accessToken: string): Promise<Conversatio
   const response = await fetchConversationApi('/api/conversations', accessToken);
 
   if (!response.ok) {
-    throw new Error('Không tải được danh sách hội thoại.');
+    throw new Error(await readErrorMessage(response, String(i18n.t('conversations.loadHistoryFailed'))));
   }
 
   return response.json();
@@ -375,7 +291,7 @@ export async function getConversationMessagePage(
   const response = await fetchConversationApi(path + query, accessToken);
 
   if (!response.ok) {
-    throw new Error('Không tải được tin nhắn của hội thoại.');
+    throw new Error(await readErrorMessage(response, String(i18n.t('conversations.loadMessagesFailed'))));
   }
 
   return response.json();
@@ -394,19 +310,7 @@ export async function deleteConversation(
   );
 
   if (!response.ok) {
-    let errorMessage = 'Không xóa được hội thoại.';
-
-    try {
-      const body = await response.json();
-
-      if (typeof body.detail === 'string') {
-        errorMessage = body.detail;
-      }
-    } catch {
-      // Giữ thông báo mặc định nếu phản hồi không phải JSON.
-    }
-
-    throw new Error(errorMessage);
+    throw new Error(await readErrorMessage(response, String(i18n.t('conversations.deleteFailed'))));
   }
 }
 
@@ -429,24 +333,17 @@ export async function loginUser(
     }),
   });
 
-  if (response.status === 401) {
-    throw new Error('Tên đăng nhập, email hoặc mật khẩu không đúng.');
-  }
   if (response.status === 422) {
-    const result = await response.json().catch(() => null);
+    const result = (await response.json().catch(() => null)) as ApiErrorBody | null;
     const parsed = parseValidationDetail(result?.detail);
     throw new ApiValidationError(
-      parsed.message || 'Vui lòng kiểm tra lại thông tin đăng nhập.',
+      parsed.message || String(i18n.t('errors.VALIDATION_ERROR')),
       parsed.fieldErrors,
     );
   }
   if (!response.ok) {
-    const result = await response.json().catch(() => null);
-    throw new Error(
-      typeof result?.detail === 'string'
-        ? result.detail
-        : 'Hiện chưa thể đăng nhập. Vui lòng thử lại.',
-    );
+    const result = (await response.json().catch(() => null)) as ApiErrorBody | null;
+    throw new Error(resolveErrorMessage(result, String(i18n.t('auth.loginFailed'))));
   }
 
   return response.json();
@@ -469,12 +366,16 @@ export async function registerUser(data: RegisterRequest): Promise<void> {
 
   if (response.ok) return;
 
-  const result = await response.json().catch(() => null);
+  const result = (await response.json().catch(() => null)) as ApiErrorBody | null;
+  if (typeof result?.code === 'string' && result.code !== 'VALIDATION_ERROR') {
+    throw new Error(resolveErrorMessage(result, String(i18n.t('auth.registerFailed'))));
+  }
+
   const parsed = parseValidationDetail(result?.detail);
 
   if (Object.keys(parsed.fieldErrors).length > 0) {
     throw new ApiValidationError(
-      parsed.message || 'Vui lòng kiểm tra lại thông tin đăng ký.',
+      parsed.message || String(i18n.t('errors.VALIDATION_ERROR')),
       parsed.fieldErrors,
     );
   }
@@ -483,7 +384,7 @@ export async function registerUser(data: RegisterRequest): Promise<void> {
     throw new Error(parsed.message);
   }
 
-  throw new Error('Không thể tạo tài khoản. Vui lòng thử lại.');
+  throw new Error(String(i18n.t('auth.registerFailed')));
 }
 
 export async function restoreSession(): Promise<string | null> {
@@ -498,7 +399,7 @@ export async function restoreSession(): Promise<string | null> {
     if (response.status === 401) return null;
 
     if (!response.ok) {
-      throw new Error('Không thể kiểm tra phiên đăng nhập.');
+      throw new Error(await readErrorMessage(response, String(i18n.t('auth.checkSessionError'))));
     }
 
     const result: LoginResponse = await response.json();
@@ -514,7 +415,7 @@ export async function getCurrentUser(accessToken: string): Promise<UserProfile> 
   const response = await fetchConversationApi('/api/me', accessToken);
 
   if (!response.ok) {
-    throw new Error('Không tải được thông tin tài khoản.');
+    throw new Error(await readErrorMessage(response, String(i18n.t('auth.loadProfileFailed'))));
   }
 
   return response.json();
@@ -527,6 +428,6 @@ export async function logoutUser(): Promise<void> {
   });
 
   if (!response.ok && response.status !== 204) {
-    throw new Error('Không thể đăng xuất lúc này. Vui lòng thử lại.');
+    throw new Error(await readErrorMessage(response, String(i18n.t('errors.AUTH_LOGOUT_FAILED'))));
   }
 }

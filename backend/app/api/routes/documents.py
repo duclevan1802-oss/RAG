@@ -5,11 +5,13 @@ from pathlib import Path
 from urllib.parse import quote
 
 from bson import ObjectId
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, UploadFile
 from fastapi.responses import Response
 from gridfs.errors import NoFile
 from pymongo.errors import PyMongoError
+from app.api.routes.auth import CurrentOwnerId
 from app.core.constants import ALLOWED_EXTENSIONS, MAX_FILE_SIZE
+from app.core.errors import ApiError
 from app.schemas.document import DocumentDeleteResponse, DocumentRename, DocumentResponse
 
 from app.services.storage import (
@@ -43,34 +45,40 @@ router = APIRouter(prefix="/api/documents", tags=["documents"])
 
 @router.post("", response_model=DocumentResponse, status_code=201)
 def upload_document(
-    knowledge_base_id: str = Form(...),
+    owner_id: CurrentOwnerId,
     file: UploadFile = File(...),
 ):
     try:
-        if not ObjectId.is_valid(knowledge_base_id):
-            raise HTTPException(400, "ID bộ tài liệu không hợp lệ.")
-        knowledge_base_id = str(ObjectId(knowledge_base_id))
-
         filename = Path(file.filename or "").name
         extension = Path(filename).suffix.lower()
 
         if extension not in ALLOWED_EXTENSIONS:
-            raise HTTPException(415, "Chỉ nhận PDF, DOCX, PNG và JPG.")
+            raise ApiError(
+                415,
+                "DOC_UNSUPPORTED_TYPE",
+                "Chỉ nhận PDF, DOCX, PNG và JPG.",
+            )
 
         # Đọc nhiều hơn giới hạn đúng một byte để phát hiện file quá lớn mà không nạp toàn bộ file.
         content = file.file.read(MAX_FILE_SIZE + 1)
 
         if not content:
-            raise HTTPException(400, "File đang trống.")
+            raise ApiError(400, "DOC_EMPTY_FILE", "File đang trống.")
 
         if len(content) > MAX_FILE_SIZE:
-            raise HTTPException(413, f"File vượt quá {MAX_FILE_SIZE // (1024 * 1024)} MB.")
+            max_mb = MAX_FILE_SIZE // (1024 * 1024)
+            raise ApiError(
+                413,
+                "DOC_FILE_TOO_LARGE",
+                f"File vượt quá {max_mb} MB.",
+                params={"max_mb": max_mb},
+            )
 
         # Lưu file gốc trước để có thể tải lại hoặc lập chỉ mục lại nếu xử lý nội dung gặp lỗi.
         document = upload_to_atlas(
             filename,
             content,
-            knowledge_base_id,
+            owner_id,
         )
 
         return process_uploaded_document(
@@ -78,49 +86,46 @@ def upload_document(
             content=content,
         )
 
-    except LookupError:
-        raise HTTPException(404, "Không tìm thấy bộ tài liệu.")
-
-
     except DocumentBusyError as error:
-        raise HTTPException(409, str(error)) from error
+        raise ApiError(409, "DOC_BUSY", str(error)) from error
 
     except NoFile:
-        raise HTTPException(
+        raise ApiError(
             404,
+            "DOC_NOT_FOUND",
             "File không còn tồn tại.",
         )
-    
+
     except PyMongoError:
-        raise HTTPException(503, "Không lưu được dữ liệu lên Atlas.")
+        raise ApiError(503, "DOC_UPLOAD_FAILED", "Không lưu được dữ liệu lên Atlas.")
 
     finally:
         file.file.close()
 
-@router.get("", response_model=list[DocumentResponse])
-async def list_documents(knowledge_base_id: str) -> list[DocumentResponse]:
-    if not ObjectId.is_valid(knowledge_base_id):
-        raise HTTPException(400, "ID bộ tài liệu không hợp lệ.")
 
+@router.get("", response_model=list[DocumentResponse])
+async def list_documents(owner_id: CurrentOwnerId) -> list[DocumentResponse]:
     try:
-        return await list_atlas_files(knowledge_base_id)
-    except LookupError as error:
-        raise HTTPException(404, "Không tìm thấy bộ tài liệu.") from error
+        return await list_atlas_files(owner_id)
     except PyMongoError as error:
-        raise HTTPException(503, "Không lấy được danh sách file.") from error
+        raise ApiError(503, "DOC_LIST_FAILED", "Không lấy được danh sách file.") from error
 
 
 @router.get("/{file_id}/file")
-def get_document_file(file_id: str, download: bool = False):
+def get_document_file(
+    file_id: str,
+    owner_id: CurrentOwnerId,
+    download: bool = False,
+):
     if not ObjectId.is_valid(file_id):
-        raise HTTPException(400, "ID file không hợp lệ.")
+        raise ApiError(400, "DOC_INVALID_ID", "ID file không hợp lệ.")
 
     try:
-        filename, content = read_from_atlas(file_id)
+        filename, content = read_from_atlas(file_id, owner_id)
     except NoFile:
-        raise HTTPException(404, "Không tìm thấy file.")
+        raise ApiError(404, "DOC_NOT_FOUND", "Không tìm thấy file.")
     except PyMongoError:
-        raise HTTPException(503, "Không đọc được file từ Atlas.")
+        raise ApiError(503, "DOC_READ_FAILED", "Không đọc được file từ Atlas.")
 
     media_type = guess_type(filename)[0] or "application/octet-stream"
     # Tham số download quyết định trình duyệt tải file xuống hay mở trực tiếp.
@@ -138,7 +143,7 @@ def get_document_file(file_id: str, download: bool = False):
 
 def validate_file_id(file_id: str):
     if not ObjectId.is_valid(file_id):
-        raise HTTPException(400, "ID file không hợp lệ.")
+        raise ApiError(400, "DOC_INVALID_ID", "ID file không hợp lệ.")
 
 
 def run_document_action(function, *args):
@@ -146,68 +151,78 @@ def run_document_action(function, *args):
         return function(*args)
 
     except NoFile:
-        raise HTTPException(404, "Không tìm thấy file.")
+        raise ApiError(404, "DOC_NOT_FOUND", "Không tìm thấy file.")
 
     except ValueError as error:
-        raise HTTPException(409, str(error))
+        raise ApiError(409, "DOC_INVALID_OPERATION", str(error))
 
     except PyMongoError:
-        raise HTTPException(
+        raise ApiError(
             503,
+            "DOC_OPERATION_FAILED",
             "Không thực hiện được thao tác với file trên Atlas.",
         )
     except ChromaError:
-        raise HTTPException(
+        raise ApiError(
             503,
+            "DOC_VECTOR_STORE_ERROR",
             "Không thực hiện được thao tác ChromaDB. Hãy thử lại.",
         )
     except DocumentBusyError as error:
-        raise HTTPException(409, str(error)) from error
+        raise ApiError(409, "DOC_BUSY", str(error)) from error
     
 @router.get("/{file_id}", response_model=DocumentResponse)
-async def get_document(file_id: str) -> DocumentResponse:
+async def get_document(file_id: str, owner_id: CurrentOwnerId) -> DocumentResponse:
     validate_file_id(file_id)
 
     try:
-        return await get_atlas_file_info_with_beanie(file_id)
+        return await get_atlas_file_info_with_beanie(file_id, owner_id)
     except NoFile as error:
-        raise HTTPException(404, "Không tìm thấy file.") from error
+        raise ApiError(404, "DOC_NOT_FOUND", "Không tìm thấy file.") from error
     except PyMongoError as error:
-        raise HTTPException(
+        raise ApiError(
             503,
+            "DOC_OPERATION_FAILED",
             "Không thực hiện được thao tác với file trên Atlas.",
         ) from error
 
 
 @router.patch("/{file_id}", response_model=DocumentResponse)
-def rename_document(file_id: str, body: DocumentRename):
+def rename_document(
+    file_id: str,
+    body: DocumentRename,
+    owner_id: CurrentOwnerId,
+):
     validate_file_id(file_id)
 
     return run_document_action(
         rename_atlas_file,
         file_id,
         body.filename,
+        owner_id,
     )
 
 
 @router.delete("/{file_id}", response_model=DocumentDeleteResponse)
-def delete_document(file_id: str):
+def delete_document(file_id: str, owner_id: CurrentOwnerId):
     validate_file_id(file_id)
 
     return run_document_action(
         delete_atlas_file,
         file_id,
+        owner_id,
     )
+
 
 @router.get(
     "/{file_id}/text",
     response_model=DocumentTextResponse | DOCXTextResponse,
 )
-def get_document_text(file_id: str):
+def get_document_text(file_id: str, owner_id: CurrentOwnerId):
     validate_file_id(file_id)
 
     try:
-        filename, content = read_from_atlas(file_id)
+        filename, content = read_from_atlas(file_id, owner_id)
         extension = Path(filename).suffix.lower()
 
         if extension == ".pdf":
@@ -230,31 +245,34 @@ def get_document_text(file_id: str):
                 blocks=blocks,
             )
 
-        raise HTTPException(
+        raise ApiError(
             status_code=415,
+            code="DOC_EXTRACT_UNSUPPORTED",
             detail="Hiện hỗ trợ trích xuất nội dung PDF và DOCX.",
         )
 
     except NoFile:
-        raise HTTPException(404, "Không tìm thấy file.")
+        raise ApiError(404, "DOC_NOT_FOUND", "Không tìm thấy file.")
 
     except (PDFParsingError, DOCXParsingError) as error:
-        raise HTTPException(422, str(error)) from error
+        raise ApiError(422, "DOC_PARSE_FAILED", str(error)) from error
 
     except PyMongoError:
-        raise HTTPException(503, "Không đọc được file từ Atlas.")
+        raise ApiError(503, "DOC_READ_FAILED", "Không đọc được file từ Atlas.")
 
 @router.post(
     "/{file_id}/reindex",
     response_model=DocumentResponse,
 )
-def reindex_document_api(file_id: str):
+def reindex_document_api(file_id: str, owner_id: CurrentOwnerId):
     validate_file_id(file_id)
 
     return run_document_action(
         reindex_document,
         file_id,
+        owner_id,
     )
+
 
 @router.get(
     "/{file_id}/chunks",
@@ -264,15 +282,17 @@ def reindex_document_api(file_id: str):
 )
 def get_document_chunks_api(
     file_id: str,
+    owner_id: CurrentOwnerId,
 ):
     validate_file_id(file_id)
 
     try:
-        get_atlas_file_info(file_id)
+        get_atlas_file_info(file_id, owner_id)
 
         # Endpoint này đọc nội dung đoạn văn bản trong document_chunks. Chroma phục vụ tìm theo vector.
         chunks = list_document_chunks(
-            file_id
+            file_id,
+            owner_id,
         )
 
         return StoredDocumentChunksResponse(
@@ -282,14 +302,16 @@ def get_document_chunks_api(
         )
 
     except NoFile:
-        raise HTTPException(
+        raise ApiError(
             status_code=404,
+            code="DOC_NOT_FOUND",
             detail="Không tìm thấy file.",
         )
 
     except PyMongoError:
-        raise HTTPException(
+        raise ApiError(
             status_code=503,
+            code="DOC_CHUNKS_READ_FAILED",
             detail=(
                 "Không đọc được chunk "
                 "từ MongoDB."

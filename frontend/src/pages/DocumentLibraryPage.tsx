@@ -1,57 +1,59 @@
-// Hiển thị trạng thái tải, danh sách file và vùng tải file của bộ tài liệu đang mở.
+// Hiển thị trạng thái tải, vùng tải file và danh sách tài liệu trong thư viện cá nhân.
 
-import type { KnowledgeBase, DocumentListState } from '../types/document';
+import { useTranslation } from 'react-i18next';
+import type { DocumentListState } from '../types/document';
 import UploadZone from '../components/documents/UploadZone';
 import DocumentList from '../components/documents/DocumentList';
 import Icon from '../components/Icon';
 
 interface Props {
-  knowledgeBase: KnowledgeBase;
   documentList?: DocumentListState;
   uploading: boolean;
-  onBack: () => void;
   onRetry: () => void;
   onAdd: (files: File[]) => void;
   onDelete: (id: string) => void;
 }
 
-export default function KnowledgeBaseDetailPage({
-  knowledgeBase, documentList, uploading, onBack, onRetry, onAdd, onDelete,
+export default function DocumentLibraryPage({
+  documentList, uploading, onRetry, onAdd, onDelete,
 }: Props) {
+  const { t } = useTranslation();
+
   return (
     <section className="documents-page">
       <header className="topbar">
-        <button className="back-button" type="button" onClick={onBack}>
-          <Icon name="back" size={18} /> Kho tài liệu
-        </button>
+        <div className="topbar-title">
+          <span className="page-icon"><Icon name="folder" size={19} /></span>
+          <h1>{t('documents.title')}</h1>
+        </div>
       </header>
 
       <div className="page-content">
         <div className="collection-intro">
           <span className="folder-icon"><Icon name="folder" size={28} /></span>
           <div className="page-intro">
-            <h1>{knowledgeBase.name}</h1>
-            {knowledgeBase.description && <p>{knowledgeBase.description}</p>}
+            <h2>{t('documents.libraryHeading')}</h2>
+            <p>{t('documents.librarySubtitle')}</p>
           </div>
         </div>
         {documentList?.status === 'loaded' ? (
           <>
             <UploadZone onSelect={onAdd} uploading={uploading} />
             <div className="list-heading">
-              <h2>Tài liệu trong bộ</h2>
-              <span>{documentList.files.length} tài liệu</span>
+              <h2>{t('documents.uploadedHeading')}</h2>
+              <span>{t('documents.count', { count: documentList.files.length })}</span>
             </div>
             <DocumentList documents={documentList.files} onDelete={onDelete} />
           </>
         ) : documentList?.status === 'error' ? (
           <div className="chat-load-state">
-            <p role="alert">Không tải được danh sách tài liệu.</p>
-            <button type="button" className="secondary" onClick={onRetry}>Thử lại</button>
+            <p role="alert">{t('documents.loadFailed')}</p>
+            <button type="button" className="secondary" onClick={onRetry}>{t('common.retry')}</button>
           </div>
         ) : (
           <div className="chat-load-state" role="status">
             <span className="status-spinner" />
-            <p>Đang tải danh sách tài liệu…</p>
+            <p>{t('documents.loadingList')}</p>
           </div>
         )}
       </div>

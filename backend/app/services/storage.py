@@ -10,7 +10,6 @@ from app.db.mongodb import create_mongo_client
 from app.schemas.document import DocumentDeleteResponse, DocumentResponse
 from app.repositories.documents import (
     find_file_record,
-    find_knowledge_base_record,
     get_atlas_file_info,
     mark_file_deleting,
 )
@@ -23,22 +22,13 @@ from app.repositories.document_chunks import (
     delete_mongo_document_chunks,
 )
 
-def upload_to_atlas(filename: str, content: bytes, knowledge_base_id: str) -> DocumentResponse:
+
+def upload_to_atlas(filename: str, content: bytes, owner_id: ObjectId) -> DocumentResponse:
     with create_mongo_client() as client:
         database = client[settings.mongodb_database]
-        knowledge_base_object_id = ObjectId(knowledge_base_id)
-
-        knowledge_base = find_knowledge_base_record(
-            database,
-            knowledge_base_object_id,
-        )
-
-        if knowledge_base is None:
-            raise LookupError("Không tìm thấy bộ tài liệu.")
-
         bucket = GridFSBucket(database)
         metadata = {
-            "knowledge_base_id": knowledge_base_object_id,
+            "owner_id": owner_id,
             "status": "uploaded",
         }
 
@@ -49,32 +39,36 @@ def upload_to_atlas(filename: str, content: bytes, knowledge_base_id: str) -> Do
             metadata=metadata,
         )
 
-       
         document = {
             "_id": file_id,
             "filename": filename,
             "length": len(content),
             "metadata": metadata,
         }
-        return DocumentResponse.from_gridfs(document, knowledge_base["name"])
+        return DocumentResponse.from_gridfs(document)
 
 
-def read_from_atlas(file_id: str):
+def read_from_atlas(file_id: str, owner_id: ObjectId):
+    object_id = ObjectId(file_id)
     with create_mongo_client() as client:
         database = client[settings.mongodb_database]
-        bucket = GridFSBucket(database)
+        if find_file_record(database, object_id, owner_id) is None:
+            raise NoFile("Không tìm thấy file.")
 
-        with bucket.open_download_stream(ObjectId(file_id)) as stream:
+        bucket = GridFSBucket(database)
+        with bucket.open_download_stream(object_id) as stream:
             filename = stream.filename
             content = stream.read()
 
         return filename, content
 
-def rename_atlas_file(file_id: str, filename: str) -> DocumentResponse:
+
+def rename_atlas_file(file_id: str, filename: str, owner_id: ObjectId) -> DocumentResponse:
+    object_id = ObjectId(file_id)
     with create_mongo_client() as client:
         database = client[settings.mongodb_database]
 
-        document = find_file_record(database, ObjectId(file_id))
+        document = find_file_record(database, object_id, owner_id)
 
         if document is None:
             raise NoFile("Không tìm thấy file.")
@@ -88,37 +82,41 @@ def rename_atlas_file(file_id: str, filename: str) -> DocumentResponse:
             )
 
         bucket = GridFSBucket(database)
-        bucket.rename(ObjectId(file_id), filename)
+        bucket.rename(object_id, filename)
 
-    return get_atlas_file_info(file_id)
+    return get_atlas_file_info(file_id, owner_id)
 
-def _delete_atlas_file(file_id: str) -> DocumentDeleteResponse:
+
+def _delete_atlas_file(file_id: str, owner_id: ObjectId) -> DocumentDeleteResponse:
     object_id = ObjectId(file_id)
 
     with create_mongo_client() as client:
         database = client[settings.mongodb_database]
         bucket = GridFSBucket(database)
 
-        document = find_file_record(database, object_id)
-        # Ẩn file khỏi truy xuất trước khi dọn vector, đoạn văn bản và file gốc.
-        mark_file_deleting(database, object_id)
+        document = find_file_record(database, object_id, owner_id)
+        if document is None:
+            raise NoFile("Không tìm thấy file.")
 
-        delete_vector_chunks(file_id)
-        delete_mongo_document_chunks(file_id)
+        # Ẩn file khỏi truy xuất trước khi dọn vector, đoạn văn bản và file gốc.
+        mark_file_deleting(database, object_id, owner_id)
+
+        delete_vector_chunks(file_id, str(owner_id))
+        delete_mongo_document_chunks(file_id, owner_id)
         try:
             bucket.delete(object_id)
-
         except NoFile:
             pass
 
         return DocumentDeleteResponse(
             id=file_id,
-            filename=document["filename"] if document else None,
+            filename=document["filename"],
         )
 
-def delete_atlas_file(file_id: str) -> DocumentDeleteResponse:
+
+def delete_atlas_file(file_id: str, owner_id: ObjectId) -> DocumentDeleteResponse:
     with document_operation(file_id):
         canonical_id = str(ObjectId(file_id))
 
-        return _delete_atlas_file(canonical_id)
+        return _delete_atlas_file(canonical_id, owner_id)
     

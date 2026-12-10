@@ -1,6 +1,8 @@
 // Điều hướng, chọn hội thoại và hiển thị kết nối API trên desktop và điện thoại.
 
 import { useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { setAppLanguage } from '../../i18n';
 import type { Conversation } from '../../types/chat';
 import type { UserProfile } from '../../services/api';
 import Icon from '../Icon';
@@ -22,12 +24,6 @@ interface Props {
   onLogout: () => void;
 }
 
-const healthLabels = {
-  checking: 'Đang kiểm tra kết nối',
-  online: 'API đã kết nối',
-  offline: 'API chưa kết nối',
-};
-
 // Dùng cùng mốc kích thước với CSS để thay thanh bên bằng menu trên điện thoại.
 const mobileLayout = window.matchMedia('(max-width: 51.25rem)');
 
@@ -44,6 +40,12 @@ function SidebarContent({
   page, health, theme, user, loggingOut,
   conversations, activeId, onNavigate, onSelect, onNew, onDelete, onToggleTheme, onLogout, onClose,
 }: Props & { onClose?: () => void }) {
+  const { t, i18n } = useTranslation();
+
+  function handleToggleLanguage() {
+    setAppLanguage(i18n.language === 'en' ? 'vi' : 'en');
+  }
+
   return (
     <>
       <div className="sidebar-heading">
@@ -52,24 +54,24 @@ function SidebarContent({
           <strong>VIT AI</strong>
         </div>
         {onClose && (
-          <button className="icon-button drawer-close" type="button" aria-label="Đóng menu" onClick={onClose}>
+          <button className="icon-button drawer-close" type="button" aria-label={t('sidebar.closeMenu')} onClick={onClose}>
             <Icon name="close" />
           </button>
         )}
       </div>
 
       <button className="new-chat" type="button" onClick={onNew}>
-        <Icon name="plus" size={19} /> Cuộc trò chuyện mới
+        <Icon name="plus" size={19} /> {t('sidebar.newChat')}
       </button>
 
-      <nav className="workspace-nav" aria-label="Điều hướng">
+      <nav className="workspace-nav" aria-label={t('sidebar.navigation')}>
         <button
           type="button"
           className={'nav-item' + (page === 'chat' ? ' active' : '')}
           aria-current={page === 'chat' ? 'page' : undefined}
           onClick={() => onNavigate('chat')}
         >
-          <Icon name="chat" size={19} /> Trò chuyện
+          <Icon name="chat" size={19} /> {t('sidebar.chat')}
         </button>
         <button
           type="button"
@@ -77,12 +79,12 @@ function SidebarContent({
           aria-current={page === 'documents' ? 'page' : undefined}
           onClick={() => onNavigate('documents')}
         >
-          <Icon name="folder" size={19} /> Kho tài liệu
+          <Icon name="folder" size={19} /> {t('sidebar.documents')}
         </button>
       </nav>
 
       <section className="history-section" aria-labelledby="history-label">
-        <h2 className="section-label" id="history-label">Gần đây</h2>
+        <h2 className="section-label" id="history-label">{t('sidebar.recent')}</h2>
         <div className="history">
           {conversations.map(conversation => {
             const selected = page === 'chat' && activeId === conversation.id;
@@ -104,7 +106,7 @@ function SidebarContent({
                 <button
                   className="icon-button history-delete"
                   type="button"
-                  aria-label={'Xóa ' + conversation.title}
+                  aria-label={t('sidebar.deleteItem', { title: conversation.title })}
                   onClick={() => onDelete(conversation.id)}
                 >
                   <Icon name="trash" size={16} />
@@ -130,8 +132,8 @@ function SidebarContent({
             <button
               type="button"
               className="icon-button logout-button"
-              aria-label="Đăng xuất"
-              title="Đăng xuất"
+              aria-label={t('sidebar.logout')}
+              title={t('sidebar.logout')}
               disabled={loggingOut}
               onClick={onLogout}
             >
@@ -140,16 +142,29 @@ function SidebarContent({
           </div>
         )}
         <div className="sidebar-status-row">
-          <p className={'connection-label ' + health} role="status"><i />{healthLabels[health]}</p>
-          <button
-            type="button"
-            className="icon-button theme-toggle"
-            aria-label={theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-            title={theme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}
-            onClick={onToggleTheme}
-          >
-            <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} />
-          </button>
+          <p className={'connection-label ' + health} role="status"><i />{t(`sidebar.health.${health}`)}</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <button
+              type="button"
+              className="icon-button language-toggle"
+              aria-label={t('common.switchLanguage')}
+              title={t('common.switchLanguage')}
+              onClick={handleToggleLanguage}
+            >
+              <span style={{ fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.02em' }}>
+                {t('common.languageCode')}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="icon-button theme-toggle"
+              aria-label={theme === 'dark' ? t('sidebar.toLightTheme') : t('sidebar.toDarkTheme')}
+              title={theme === 'dark' ? t('sidebar.lightThemeTitle') : t('sidebar.darkThemeTitle')}
+              onClick={onToggleTheme}
+            >
+              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} />
+            </button>
+          </div>
         </div>
       </div>
     </>
@@ -157,6 +172,7 @@ function SidebarContent({
 }
 
 function MobileSidebar(props: Props) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -172,7 +188,7 @@ function MobileSidebar(props: Props) {
           type="button"
           className="icon-button menu-button"
           ref={menuButton}
-          aria-label="Mở menu"
+          aria-label={t('sidebar.openMenu')}
           aria-controls="workspace-drawer"
           aria-expanded={open}
           onClick={() => {
@@ -189,7 +205,7 @@ function MobileSidebar(props: Props) {
         <button
           className="icon-button mobile-new-chat"
           type="button"
-          aria-label="Cuộc trò chuyện mới"
+          aria-label={t('sidebar.newChat')}
           onClick={props.onNew}
         >
           <Icon name="plus" size={22} />
@@ -199,7 +215,7 @@ function MobileSidebar(props: Props) {
         className="sidebar-drawer"
         id="workspace-drawer"
         ref={drawer}
-        aria-label="Không gian làm việc"
+        aria-label={t('sidebar.workspace')}
         onClose={() => {
           setOpen(false);
           menuButton.current?.focus();
@@ -236,10 +252,11 @@ function MobileSidebar(props: Props) {
 }
 
 export default function Sidebar(props: Props) {
+  const { t } = useTranslation();
   const isMobile = useSyncExternalStore(subscribeToLayout, isMobileLayout);
 
   return isMobile ? <MobileSidebar {...props} /> : (
-    <aside className="sidebar" aria-label="Không gian làm việc">
+    <aside className="sidebar" aria-label={t('sidebar.workspace')}>
       <SidebarContent {...props} />
     </aside>
   );

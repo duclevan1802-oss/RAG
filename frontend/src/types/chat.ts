@@ -45,7 +45,7 @@ export type RagStreamEvent =
   | { type: 'sources'; sources: RagSourceFromApi[] }
   | { type: 'progress' | 'thinking' | 'token'; content: string }
   | { type: 'done'; assistant_message_id: string; done_reason?: string }
-  | { type: 'error'; content: string; assistant_message_id?: string };
+  | { type: 'error'; content: string; error_code?: string; assistant_message_id?: string };
 
 export interface ConversationFromApi {
   id: string;

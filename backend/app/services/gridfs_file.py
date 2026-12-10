@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 
 
 class GridFSFileMetadata(BaseModel):
-    knowledge_base_id: PydanticObjectId | None = None
+    owner_id: PydanticObjectId | None = None
     status: str = "uploaded"
     chunk_count: int = 0
     error: str | None = None

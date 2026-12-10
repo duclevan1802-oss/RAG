@@ -1,12 +1,13 @@
 from typing import Annotated
 
 from bson import ObjectId
-from fastapi import APIRouter, HTTPException, Depends, Response, Cookie
+from fastapi import APIRouter, Cookie, Depends, Response
 from pymongo.errors import PyMongoError, DuplicateKeyError
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import InvalidTokenError
 from datetime import datetime, timezone
 
+from app.core.errors import ApiError
 from app.core.security import create_access_token, hash_password, verify_password, read_access_token
 from app.repositories.user import create_user, find_user_by_email, find_user_by_username,revoke_refresh_session, find_user_by_id, create_refresh_session, rotate_refresh_session
 from app.schemas.user import TokenResponse, UserBase, UserLogin, UserResponse
@@ -28,28 +29,35 @@ def set_refresh_cookie(response: Response, token: str, max_age: int)-> None:
     )
 
 @router.post("/register", response_model=UserResponse, status_code=201)
-def register_user(body: UserBase)-> UserResponse:
+def register_user(body: UserBase) -> UserResponse:
     try:
         user = create_user(body)
     except DuplicateKeyError as e:
         key_pattern = (e.details or {}).get("keyPattern", {})
         if "username" in key_pattern:
-            raise HTTPException(
+            raise ApiError(
                 status_code=409,
-                detail="Tên người dùng đã tồn tại."
+                code="AUTH_USERNAME_EXISTS",
+                detail="Tên người dùng đã tồn tại.",
             )
         elif "email" in key_pattern:
-            raise HTTPException(
+            raise ApiError(
                 status_code=409,
-                detail="Email đã tồn tại."
+                code="AUTH_EMAIL_EXISTS",
+                detail="Email đã tồn tại.",
             )
-        raise HTTPException(
+        raise ApiError(
             status_code=409,
-            detail="Thông tin tài khoản đã tồn tại."
+            code="AUTH_ACCOUNT_EXISTS",
+            detail="Thông tin tài khoản đã tồn tại.",
         )
     except PyMongoError:
-        raise HTTPException(status_code=503, detail="Không lưu tài khoản được, vui lòng thử lại sau.")
-    return UserResponse.model_validate(user.model_dump(exclude={"hashed_password"})) 
+        raise ApiError(
+            status_code=503,
+            code="AUTH_REGISTER_FAILED",
+            detail="Không lưu tài khoản được, vui lòng thử lại sau.",
+        )
+    return UserResponse.model_validate(user.model_dump(exclude={"hashed_password"}))
 
 @router.post("/login", response_model=TokenResponse)
 def login_user(body: UserLogin, response: Response) -> TokenResponse:
@@ -61,18 +69,20 @@ def login_user(body: UserLogin, response: Response) -> TokenResponse:
         else:
             user = find_user_by_username(identifier)
     except PyMongoError:
-        raise HTTPException(
-            status_code=503, 
-            detail="Không thể kết nối đến cơ sở dữ liệu, vui lòng thử lại sau."
+        raise ApiError(
+            status_code=503,
+            code="DB_MONGODB_UNAVAILABLE",
+            detail="Không thể kết nối đến cơ sở dữ liệu, vui lòng thử lại sau.",
         )
 
     stored_hashed = user.get("hashed_password") if user else DUMMY_PASSWORD_HASH
     password_ok = verify_password(body.password, stored_hashed)
 
     if user is None or not password_ok or not user["is_active"]:
-        raise HTTPException(
+        raise ApiError(
             status_code=401,
-            detail="Thông tin đăng nhập không hợp lệ."
+            code="AUTH_INVALID_CREDENTIALS",
+            detail="Thông tin đăng nhập không hợp lệ.",
         )
 
     access_token = create_access_token(str(user["_id"]))
@@ -80,8 +90,9 @@ def login_user(body: UserLogin, response: Response) -> TokenResponse:
     try:
         refresh_token = create_refresh_session(user["_id"])
     except PyMongoError:
-        raise HTTPException(
+        raise ApiError(
             status_code=503,
+            code="AUTH_SESSION_SAVE_FAILED",
             detail="Không thể lưu phiên đăng nhập. Vui lòng thử lại.",
         )
 
@@ -95,8 +106,9 @@ def login_user(body: UserLogin, response: Response) -> TokenResponse:
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> UserResponse:
-    unauthorized = HTTPException(
+    unauthorized = ApiError(
         status_code=401,
+        code="AUTH_UNAUTHORIZED",
         detail="Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.",
         headers={"WWW-Authenticate": "Bearer"},
     )
@@ -112,8 +124,9 @@ def get_current_user(
     try:
         user = find_user_by_id(user_id)
     except PyMongoError:
-        raise HTTPException(
+        raise ApiError(
             status_code=503,
+            code="DB_MONGODB_UNAVAILABLE",
             detail="Không thể kết nối cơ sở dữ liệu. Vui lòng thử lại.",
         )
 
@@ -140,18 +153,27 @@ def refresh_access_token(
     refresh_token: str | None = Cookie(default=None),
 ) -> TokenResponse:
     if not refresh_token:
-        raise HTTPException(status_code=401, detail="Vui lòng đăng nhập lại.")
+        raise ApiError(
+            status_code=401,
+            code="AUTH_REFRESH_REQUIRED",
+            detail="Vui lòng đăng nhập lại.",
+        )
 
     try:
         session = rotate_refresh_session(refresh_token)
     except PyMongoError:
-        raise HTTPException(
+        raise ApiError(
             status_code=503,
+            code="AUTH_SESSION_CHECK_FAILED",
             detail="Không thể kiểm tra phiên đăng nhập. Vui lòng thử lại.",
         )
 
     if session is None:
-        raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hiệu lực.")
+        raise ApiError(
+            status_code=401,
+            code="AUTH_SESSION_EXPIRED",
+            detail="Phiên đăng nhập đã hết hiệu lực.",
+        )
 
     user_id, new_refresh_token, expires_at = session
     remaining = expires_at - datetime.now(timezone.utc)
@@ -168,8 +190,9 @@ def logout_user(refresh_token: str | None = Cookie(default=None)) -> Response:
         try:
             revoke_refresh_session(refresh_token)
         except PyMongoError:
-            raise HTTPException(
+            raise ApiError(
                 status_code=503,
+                code="AUTH_LOGOUT_FAILED",
                 detail="Không thể đăng xuất lúc này. Vui lòng thử lại.",
             )
 

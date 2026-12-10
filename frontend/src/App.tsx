@@ -2,24 +2,23 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { useTranslation } from 'react-i18next';
+import i18n, { translateApiError } from './i18n';
 import Sidebar from './components/layout/Sidebar';
 import ChatPage from './pages/ChatPage';
-import KnowledgeBasePage from './pages/KnowledgeBasePage';
-import KnowledgeBaseDetailPage from './pages/KnowledgeBaseDetailPage';
+import DocumentLibraryPage from './pages/DocumentLibraryPage';
 import Icon from './components/Icon';
 import BrandLogo from './components/BrandLogo';
-import type { DocumentListState, KnowledgeBase } from './types/document';
+import type { DocumentListState } from './types/document';
 import type { Attachment, Conversation, RagSourceFromApi, RagStreamEvent, Source } from './types/chat';
 import {
   checkHealth,
-  createKnowledgeBase,
   deleteConversation,
   deleteDocument,
   getConversationMessagePage,
   getConversations,
   getCurrentUser,
   getDocuments,
-  getKnowledgeBases,
   logoutUser,
   restoreSession,
   setAuthTokenChangeHandler,
@@ -27,13 +26,11 @@ import {
   uploadDocument,
   type UserProfile,
 } from './services/api';
-import constants from '../../shared/constants.json';
 import LoginPage from './pages/LoginPage';
 
 function requestWorkspaceOverview(accessToken: string) {
   return {
     health: checkHealth(AbortSignal.timeout(5000)),
-    bases: getKnowledgeBases(),
     conversations: getConversations(accessToken),
   };
 }
@@ -52,8 +49,7 @@ function displaySources(sources: RagSourceFromApi[]): Source[] {
 function freshConversation(): Conversation {
   return {
     id: null,
-    title:
-      constants.conversation_default_title,
+    title: String(i18n.t('conversations.defaultTitle')),
     messages: [],
   };
 }
@@ -68,6 +64,7 @@ function getInitialTheme(): 'light' | 'dark' {
 }
 
 export default function App() {
+  const { t } = useTranslation();
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [status, setStatus] = useState<'checking' | 'ready' | 'error'>('checking');
@@ -164,7 +161,7 @@ export default function App() {
       <div className="auth-shell">
         <div className="auth-card auth-status-card" role="status">
           <span className="status-spinner" />
-          <p>Đang kiểm tra phiên đăng nhập…</p>
+          <p>{t('auth.checkingSession')}</p>
         </div>
       </div>
     );
@@ -178,8 +175,8 @@ export default function App() {
             <span className="brand-mark"><BrandLogo size={26} /></span>
             <strong>VIT AI</strong>
           </div>
-          <p className="auth-alert is-error" role="alert">Không thể kết nối để kiểm tra phiên đăng nhập.</p>
-          <button type="button" className="primary auth-submit" onClick={retryRestore}>Thử lại</button>
+          <p className="auth-alert is-error" role="alert">{t('auth.checkSessionError')}</p>
+          <button type="button" className="primary auth-submit" onClick={retryRestore}>{t('common.retry')}</button>
         </main>
       </div>
     );
@@ -263,12 +260,13 @@ function Workspace({
   onToggleTheme: (event?: MouseEvent<HTMLButtonElement>) => void;
   onLogout: () => void;
 }) {
+  const { t } = useTranslation();
   const [page, setPage] = useState<'chat' | 'documents'>('chat');
   const [conversations, setConversations] = useState<Conversation[]>(() => [freshConversation()]);
   const overviewRequestsRef = useRef<ReturnType<typeof requestWorkspaceOverview> | null>(null);
   const sendingRef = useRef(false);
   const loadingMessagesRef = useRef(new Set<string>());
-  const loadingDocumentsRef = useRef(new Set<string>());
+  const loadingDocumentsRef = useRef(false);
   const streamControllerRef = useRef<AbortController | null>(null);
   const [streamConversationId, setStreamConversationId] =
     useState<string | null>(null);
@@ -278,13 +276,10 @@ function Workspace({
   }
 
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [bases, setBases] = useState<KnowledgeBase[]>([]);
-  const [basesError, setBasesError] = useState('');
+  const [documentsError, setDocumentsError] = useState('');
   const [historyError, setHistoryError] = useState('');
   const [uploading, setUploading] = useState(false);
-  const [documentLists, setDocumentLists] = useState<Partial<Record<string, DocumentListState>>>({});
-  const [selectedBase, setSelectedBase] = useState<string | null>(null);
-  const [chatBaseId, setChatBaseId] = useState('');
+  const [documentList, setDocumentList] = useState<DocumentListState | undefined>(undefined);
   const [health, setHealth] = useState<'checking' | 'online' | 'offline'>('checking');
   const active =
     conversations.find(
@@ -309,7 +304,6 @@ function Workspace({
       );
     });
 
-  const selected = bases.find(b => b.id === selectedBase);
   useEffect(() => {
     let cancelled = false;
     // Dùng lại các promise khởi động khi React StrictMode chạy lại effect trong lúc phát triển.
@@ -319,18 +313,6 @@ function Workspace({
       if (!cancelled) setHealth(ok ? 'online' : 'offline');
     }).catch(() => {
       if (!cancelled) setHealth('offline');
-    });
-
-    void requests.bases.then(knowledgeBases => {
-      if (cancelled) return;
-
-      setBases(current => [
-        ...knowledgeBases,
-        ...current.filter(base => !knowledgeBases.some(loaded => loaded.id === base.id)),
-      ]);
-      setBasesError('');
-    }).catch(() => {
-      if (!cancelled) setBasesError('Không tải được danh sách bộ tài liệu.');
     });
 
     // Danh sách ban đầu chỉ cần tiêu đề. Nội dung được tải theo hội thoại khi người dùng mở.
@@ -349,7 +331,7 @@ function Workspace({
       ]);
       setHistoryError('');
     }).catch((error: unknown) => {
-      if (!cancelled) setHistoryError(error instanceof Error ? error.message : 'Không tải được lịch sử hội thoại.');
+      if (!cancelled) setHistoryError(error instanceof Error ? error.message : t('conversations.loadHistoryFailed'));
     });
 
     return () => {
@@ -357,119 +339,88 @@ function Workspace({
     };
   }, []);
 
-  // Tải file theo từng bộ khi mở, đồng thời dùng lại danh sách đã tải trong phiên.
-  async function loadKnowledgeBaseDocuments(id: string) {
-    if (documentLists[id]?.status === 'loaded' || loadingDocumentsRef.current.has(id)) return;
+  // Tải danh sách tài liệu của thư viện cá nhân khi mở trang Kho tài liệu.
+  async function loadDocuments(force = false) {
+    if ((!force && documentList?.status === 'loaded') || loadingDocumentsRef.current) return;
 
-    loadingDocumentsRef.current.add(id);
-    setDocumentLists(current => ({ ...current, [id]: { status: 'loading' } }));
+    loadingDocumentsRef.current = true;
+    setDocumentList({ status: 'loading' });
 
     try {
-      const files = await getDocuments(id);
-      setDocumentLists(current => ({ ...current, [id]: { status: 'loaded', files } }));
-    } catch {
-      setDocumentLists(current => ({ ...current, [id]: { status: 'error' } }));
+      const files = await getDocuments(accessToken);
+      setDocumentList({ status: 'loaded', files });
+    } catch (error) {
+      setDocumentList({ status: 'error' });
+      if (error instanceof Error && error.message !== t('documents.loadFailed')) {
+        setDocumentsError(error.message);
+      }
     } finally {
-      loadingDocumentsRef.current.delete(id);
+      loadingDocumentsRef.current = false;
     }
   }
 
-  function handleOpenKnowledgeBase(id: string) {
-    setSelectedBase(id);
-    void loadKnowledgeBaseDocuments(id);
+  async function handleUpload(files: File[]) {
+    if (files.length === 0) return;
+
+    setUploading(true);
+    setDocumentsError('');
+
+    try {
+      // Gửi lần lượt từng file để dễ theo dõi kết quả.
+      for (const file of files) {
+        const uploadedFile = await uploadDocument(accessToken, file);
+
+        setDocumentList(current => {
+          if (current?.status !== 'loaded') return current;
+          return { status: 'loaded', files: [uploadedFile, ...current.files] };
+        });
+      }
+    } catch (error) {
+      setDocumentsError(
+        error instanceof Error
+          ? error.message
+          : t('documents.uploadFailed'),
+      );
+    } finally {
+      setUploading(false);
+    }
   }
 
-async function handleUpload(
-  knowledgeBaseId: string,
-  files: File[],
-) 
-{
-  if (files.length === 0) return;
+  async function handleDeleteDocument(fileId: string) {
+    const confirmed = window.confirm(t('documents.deleteConfirm'));
 
-  setUploading(true);
-  setBasesError('');
+    if (!confirmed) return;
 
-  try {
-    // Gửi lần lượt từng file để dễ theo dõi kết quả.
-    for (const file of files) {
-      const uploadedFile = await uploadDocument(
-        knowledgeBaseId,
-        file,
-      );
+    setDocumentsError('');
 
-      setDocumentLists(current => {
-        const list = current[knowledgeBaseId];
-        if (list?.status !== 'loaded') return current;
+    try {
+      await deleteDocument(accessToken, fileId);
+
+      setDocumentList(current => {
+        if (current?.status !== 'loaded') return current;
         return {
-          ...current,
-          [knowledgeBaseId]: { status: 'loaded', files: [...list.files, uploadedFile] },
+          status: 'loaded',
+          files: current.files.filter(file => file.id !== fileId),
         };
       });
+    } catch (error) {
+      setDocumentsError(
+        error instanceof Error
+          ? error.message
+          : t('documents.deleteFailed'),
+      );
     }
-  } catch (error) {
-    setBasesError(
-      error instanceof Error
-        ? error.message
-        : 'Không tải được file lên.',
-    );
-  } finally {
-    setUploading(false);
   }
-}
-async function handleDeleteDocument(knowledgeBaseId: string, fileId: string) {
-  const confirmed = window.confirm(
-    'Bạn có chắc muốn xóa tài liệu này?',
-  );
-
-  if (!confirmed) return;
-
-  setBasesError('');
-
-  try {
-    await deleteDocument(fileId);
-
-    setDocumentLists(current => {
-      const list = current[knowledgeBaseId];
-      if (list?.status !== 'loaded') return current;
-      return {
-        ...current,
-        [knowledgeBaseId]: { status: 'loaded', files: list.files.filter(file => file.id !== fileId) },
-      };
-    });
-  } catch (error) {
-    setBasesError(
-      error instanceof Error
-        ? error.message
-        : 'Không xóa được tài liệu.',
-    );
-  }
-}
-async function handleCreateKnowledgeBase(name: string): Promise<string | null> {
-  setBasesError('');
-
-  try {
-    const newBase = await createKnowledgeBase(name);
-
-    setBases(old => [...old, { ...newBase, document_count: newBase.document_count ?? 0 }]);
-    return null;
-  } catch (error) {
-    return error instanceof Error ? error.message : 'Không tạo được bộ tài liệu.';
-  }
-}
 async function handleDeleteConversation(
   conversationId: string | null,
 ) {
   
   if (sendingRef.current) {
-    setHistoryError(
-      'Hãy đợi câu trả lời hoàn tất trước khi xóa hội thoại.',
-    );
+    setHistoryError(t('conversations.waitBeforeDelete'));
     return;
   }
 
-  const confirmed = window.confirm(
-    'Bạn có chắc muốn xóa hội thoại và các tin nhắn của nó?',
-  );
+  const confirmed = window.confirm(t('conversations.deleteConfirm'));
 
   if (!confirmed) return;
 
@@ -510,15 +461,13 @@ async function handleDeleteConversation(
     setHistoryError(
       error instanceof Error
         ? error.message
-        : 'Không xóa được hội thoại.',
+        : t('conversations.deleteFailed'),
     );
   }
 }
 function newChat() {
   if (sendingRef.current) {
-    setHistoryError(
-      'Hãy đợi câu trả lời hiện tại hoàn tất.',
-    );
+    setHistoryError(t('conversations.waitBeforeNew'));
     return;
   }
 
@@ -582,7 +531,7 @@ async function loadConversationMessages(id: string | null, beforeId?: string, be
     }));
   } catch {
     if (beforeId) {
-      setHistoryError('Không tải được tin nhắn cũ hơn. Hãy thử lại.');
+      setHistoryError(t('conversations.loadOlderFailed'));
     } else {
       setConversations(old => old.map(item =>
         item.id === id ? { ...item, messagesState: 'error' } : item,
@@ -608,11 +557,10 @@ function handleDraftChange(draft: string) {
 async function send(
   content: string,
   attachments: Attachment[],
-  knowledgeBaseId: string,
 ) {
   if (!content.trim()) return;
   if (sendingRef.current) {
-    setHistoryError('Hãy đợi câu trả lời hiện tại hoàn tất.');
+    setHistoryError(t('conversations.waitBeforeSend'));
     return;
   }
 
@@ -664,12 +612,12 @@ async function send(
       setHistoryError(detail);
       return;
     }
-    answer += `${answer ? '\n\n' : ''}Có lỗi: ${detail}`;
+    answer += `${answer ? '\n\n' : ''}${t('chat.message.errorPrefix', { detail })}`;
     renderAssistant(false, assistantId);
   }
 
   try {
-    await streamRagQuestion(accessToken, content, knowledgeBaseId, initialId, event => {
+    await streamRagQuestion(accessToken, content, initialId, event => {
       switch (event.type) {
         case 'started':
           started = event;
@@ -723,7 +671,10 @@ async function send(
           renderAssistant(false, event.assistant_message_id);
           return;
         case 'error':
-          showStreamError(event.content, event.assistant_message_id);
+          showStreamError(
+            translateApiError(event.error_code, undefined, event.content),
+            event.assistant_message_id,
+          );
           return;
       }
 
@@ -737,10 +688,12 @@ async function send(
     }, controller.signal);
   } catch (error) {
     if (controller.signal.aborted) {
-      answer = answer.trim() ? `${answer}\n\n[Đã dừng tạo]` : 'Đã dừng tạo.';
+      answer = answer.trim()
+        ? `${answer}\n\n${t('chat.message.stoppedSuffix')}`
+        : t('chat.message.stopped');
       renderAssistant(false);
     } else {
-      showStreamError(error instanceof Error ? error.message : 'Không nhận được câu trả lời.');
+      showStreamError(error instanceof Error ? error.message : t('chat.message.sendFailed'));
     }
   } finally {
     streamControllerRef.current = null;
@@ -753,23 +706,20 @@ const chatContent =
   active.messagesState === 'error' ? (
     <div className="chat-load-state">
       <span className="page-icon"><Icon name="chat" size={24} /></span>
-      <h1>Không tải được tin nhắn</h1>
+      <h1>{t('chat.loadFailed')}</h1>
       <button type="button" className="secondary" onClick={() => void loadConversationMessages(active.id)}>
-        Thử lại
+        {t('common.retry')}
       </button>
     </div>
   ) : active.messagesState === 'loading' || active.messagesState === 'unloaded' ? (
     <div className="chat-load-state" role="status">
       <span className="status-spinner" />
-      <p>Đang tải tin nhắn…</p>
+      <p>{t('chat.loadingMessages')}</p>
     </div>
   ) : (
     <ChatPage
       key={active.id ?? 'unsaved-draft'}
       conversation={active}
-      knowledgeBases={bases}
-      selectedBaseId={chatBaseId}
-      onSelectBaseId={setChatBaseId}
       onDraftChange={handleDraftChange}
       onLoadOlder={(beforeId, beforePrepend) => loadConversationMessages(active.id, beforeId, beforePrepend)}
       onSend={send}
@@ -779,7 +729,7 @@ const chatContent =
   );
   return (
     <div className="app">
-      <a className="skip-link" href="#workspace-main">Đến nội dung</a>
+      <a className="skip-link" href="#workspace-main">{t('common.skipToContent')}</a>
       <Sidebar
         page={page}
         health={health}
@@ -788,7 +738,9 @@ const chatContent =
         loggingOut={loggingOut}
         onNavigate={destination => {
           setPage(destination);
-          setSelectedBase(null);
+          if (destination === 'documents') {
+            void loadDocuments();
+          }
         }}
         conversations={visibleConversations}
         activeId={active.id}
@@ -799,12 +751,12 @@ const chatContent =
         onLogout={onLogout}
       />
       <main className="main" id="workspace-main" tabIndex={-1}>
-        {(basesError || historyError || uploading) && (
+        {(documentsError || historyError || uploading) && (
           <div className="workspace-notices">
-            {basesError && (
+            {documentsError && (
               <div className="notice-row" role="alert">
-                <p className="error">{basesError}</p>
-                <button type="button" className="icon-button notice-dismiss" aria-label="Đóng thông báo lỗi" onClick={() => setBasesError('')}>
+                <p className="error">{documentsError}</p>
+                <button type="button" className="icon-button notice-dismiss" aria-label={t('common.closeNotice')} onClick={() => setDocumentsError('')}>
                   <Icon name="close" size={16} />
                 </button>
               </div>
@@ -812,36 +764,25 @@ const chatContent =
             {historyError && (
               <div className="notice-row" role="alert">
                 <p className="error">{historyError}</p>
-                <button type="button" className="icon-button notice-dismiss" aria-label="Đóng thông báo lỗi" onClick={() => setHistoryError('')}>
+                <button type="button" className="icon-button notice-dismiss" aria-label={t('common.closeNotice')} onClick={() => setHistoryError('')}>
                   <Icon name="close" size={16} />
                 </button>
               </div>
             )}
             {uploading && (
               <p className="working-notice" role="status">
-                <i className="status-spinner" />Đang tải và xử lý tài liệu…
+                <i className="status-spinner" />{t('documents.uploadingNotice')}
               </p>
             )}
           </div>
         )}
-        {page === 'chat' ? chatContent : selected ? (
-          <KnowledgeBaseDetailPage
-            knowledgeBase={selected}
-            documentList={documentLists[selected.id]}
+        {page === 'chat' ? chatContent : (
+          <DocumentLibraryPage
+            documentList={documentList}
             uploading={uploading}
-            onBack={() => setSelectedBase(null)}
-            onRetry={() => void loadKnowledgeBaseDocuments(selected.id)}
-            onAdd={files => handleUpload(selected.id, files)}
-            onDelete={fileId => handleDeleteDocument(selected.id, fileId)}
-          />
-        ) : (
-          <KnowledgeBasePage
-            knowledgeBases={bases.map(base => {
-              const list = documentLists[base.id];
-              return list?.status === 'loaded' ? { ...base, document_count: list.files.length } : base;
-            })}
-            onOpen={handleOpenKnowledgeBase}
-            onCreate={handleCreateKnowledgeBase}
+            onRetry={() => void loadDocuments(true)}
+            onAdd={handleUpload}
+            onDelete={handleDeleteDocument}
           />
         )}
       </main>

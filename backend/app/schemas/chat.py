@@ -23,7 +23,6 @@ class ChatRequest(BaseModel):
 class RagStreamRequest(ChatRequest):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-    knowledge_base_id: str | None = Field(default=None, min_length=1, max_length=100)
     conversation_id: str | None = Field(default=None, min_length=24, max_length=24)
 
 
@@ -31,6 +30,7 @@ class RagStreamRequest(ChatRequest):
 class RagStreamEvent(BaseModel):
     type: Literal["started", "sources", "progress", "thinking", "token", "done", "error"]
     content: str | None = None
+    error_code: str | None = None
     sources: list[RetrievedChunk] | None = None
     done_reason: str | None = None
     conversation_id: str | None = None

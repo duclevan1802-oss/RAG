@@ -35,9 +35,6 @@ def chunk_from_mongo(
         document_id=str(
             document["document_id"]
         ),
-        knowledge_base_id=str(
-            document["knowledge_base_id"]
-        ),
         chunk_number=document[
             "chunk_number"
         ],
@@ -59,8 +56,11 @@ def publish_document_index(
     chunked: DocumentChunksResponse,
     index_version: str,
 ) -> DocumentResponse:
+    if not document.owner_id or not ObjectId.is_valid(document.owner_id):
+        raise ValueError("Thiếu thông tin chủ sở hữu tài liệu.")
+
     document_id = ObjectId(document.id)
-    knowledge_base_object_id = ObjectId(document.knowledge_base_id)
+    owner_object_id = ObjectId(document.owner_id)
 
     now = datetime.now(timezone.utc)
 
@@ -70,8 +70,7 @@ def publish_document_index(
         records.append({
             "_id": ObjectId(),
             "document_id": document_id,
-            "knowledge_base_id":
-                knowledge_base_object_id,
+            "owner_id": owner_object_id,
             "chunk_number":
                 chunk.chunk_number,
             "text": chunk.text,
@@ -109,7 +108,10 @@ def publish_document_index(
                 if updated.matched_count == 0:
                     raise DocumentBusyError("Trạng thái tài liệu đã thay đổi. Hãy thử lại.")
 
-                collection.delete_many({"document_id": document_id}, session=current_session)
+                collection.delete_many(
+                    {"document_id": document_id, "owner_id": owner_object_id},
+                    session=current_session,
+                )
                 collection.insert_many(records, session=current_session)
 
             # Giao dịch giữ metadata của file và nội dung các đoạn ở cùng một phiên bản.
@@ -124,6 +126,7 @@ def publish_document_index(
 
 def list_document_chunks(
     file_id: str,
+    owner_id: ObjectId,
 ) -> list[StoredDocumentChunk]:
     document_id = ObjectId(file_id)
 
@@ -136,6 +139,7 @@ def list_document_chunks(
             database[COLLECTION_NAME]
             .find({
                 "document_id": document_id,
+                "owner_id": owner_id,
             })
             .sort("chunk_number", 1)
         )
@@ -147,6 +151,7 @@ def list_document_chunks(
 
 def delete_mongo_document_chunks(
     file_id: str,
+    owner_id: ObjectId,
 ) -> int:
     document_id = ObjectId(file_id)
 
@@ -159,6 +164,7 @@ def delete_mongo_document_chunks(
             COLLECTION_NAME
         ].delete_many({
             "document_id": document_id,
+            "owner_id": owner_id,
         })
 
     return result.deleted_count

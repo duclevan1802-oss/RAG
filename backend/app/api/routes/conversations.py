@@ -1,8 +1,9 @@
 # Các endpoint tạo hội thoại, lưu tin, tải lịch sử và xóa hội thoại.
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 from pymongo.errors import PyMongoError
 
 from app.api.routes.auth import CurrentOwnerId
+from app.core.errors import ApiError
 from app.repositories.conversations import (
     add_message,
     create_conversation,
@@ -33,20 +34,23 @@ def run_conversation_action(function, *args):
         return function(*args)
 
     except ValueError as error:
-        raise HTTPException(
+        raise ApiError(
             status_code=400,
+            code="CONV_INVALID_REQUEST",
             detail=str(error),
         ) from error
 
     except LookupError as error:
-        raise HTTPException(
+        raise ApiError(
             status_code=404,
+            code="CONV_NOT_FOUND",
             detail=str(error),
         ) from error
 
     except PyMongoError as error:
-        raise HTTPException(
+        raise ApiError(
             status_code=503,
+            code="DB_MONGODB_UNAVAILABLE",
             detail="Không kết nối được MongoDB.",
         ) from error
 

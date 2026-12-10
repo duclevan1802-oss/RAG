@@ -1,5 +1,6 @@
-// Hiển thị bảng file trong một bộ, dung lượng, trạng thái và thao tác xóa.
+// Hiển thị bảng file trong thư viện, dung lượng, trạng thái và thao tác xóa.
 
+import { useTranslation } from 'react-i18next';
 import type { Document } from '../../types/document';
 import DocumentStatus from './DocumentStatus';
 import Icon from '../Icon';
@@ -10,23 +11,25 @@ function formatSize(size: number) {
 }
 
 export default function DocumentList({ documents, onDelete }: { documents: Document[]; onDelete: (id: string) => void }) {
+  const { t } = useTranslation();
+
   if (!documents.length) return (
     <div className="empty-docs">
       <span className="folder-icon"><Icon name="file" size={23} /></span>
-      <h3>Chưa có tài liệu</h3>
-      <p>Chọn một tệp ở phía trên để thêm vào bộ này.</p>
+      <h3>{t('documents.emptyTitle')}</h3>
+      <p>{t('documents.emptySubtitle')}</p>
     </div>
   );
 
   return (
     <div className="table-scroll">
-      <table aria-label="Tài liệu trong bộ">
+      <table aria-label={t('documents.tableAria')}>
         <thead>
           <tr>
-            <th scope="col">Tên tài liệu</th>
-            <th scope="col">Dung lượng</th>
-            <th scope="col">Trạng thái</th>
-            <th scope="col"><span className="sr-only">Thao tác</span></th>
+            <th scope="col">{t('documents.colName')}</th>
+            <th scope="col">{t('documents.colSize')}</th>
+            <th scope="col">{t('documents.colStatus')}</th>
+            <th scope="col"><span className="sr-only">{t('documents.colActions')}</span></th>
           </tr>
         </thead>
         <tbody>
@@ -45,7 +48,7 @@ export default function DocumentList({ documents, onDelete }: { documents: Docum
                 <button
                   type="button"
                   className="icon-button danger"
-                  aria-label={'Xóa ' + document.filename}
+                  aria-label={t('documents.deleteAria', { name: document.filename })}
                   onClick={() => onDelete(document.id)}
                 >
                   <Icon name="trash" size={18} />

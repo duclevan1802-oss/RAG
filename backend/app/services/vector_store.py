@@ -8,7 +8,7 @@ from app.schemas.document import DocumentChunksResponse
 def save_document_chunks(
     document: DocumentChunksResponse,
     embeddings: list[list[float]],
-    knowledge_base_id: str,
+    owner_id: str,
     index_version: str,
 ) -> int:
     chunks = document.chunks
@@ -36,7 +36,7 @@ def save_document_chunks(
             metadata = {
                 "document_id": document.id,
                 "index_version": index_version,
-                "knowledge_base_id": knowledge_base_id,
+                "owner_id": owner_id,
                 "chunk_number": chunk.chunk_number,
                 "chunk_size": document.chunk_size,
                 "overlap": document.overlap,
@@ -63,23 +63,35 @@ def save_document_chunks(
         )
 
     # Kiểm tra số ID thực sự đọc lại được trước khi worker cho phép dùng phiên bản mới.
-    stored = collection.get(where=_index_filter(document.id, index_version), include=[])
+    stored = collection.get(where=_index_filter(document.id, index_version, owner_id), include=[])
     return len(stored["ids"])
 
 
-def _index_filter(file_id: str, index_version: str) -> dict:
-    return {"$and": [{"document_id": file_id}, {"index_version": index_version}]}
+def _index_filter(file_id: str, index_version: str, owner_id: str | None = None) -> dict:
+    conditions: list[dict] = [{"document_id": file_id}, {"index_version": index_version}]
+    if owner_id is not None:
+        conditions.append({"owner_id": owner_id})
+    return {"$and": conditions}
 
 
-def delete_document_index(file_id: str, index_version: str | None) -> None:
+def delete_document_index(
+    file_id: str,
+    index_version: str | None,
+    owner_id: str | None = None,
+) -> None:
     collection = get_document_collection()
     if index_version is not None:
-        collection.delete(where=_index_filter(file_id, index_version))
+        collection.delete(where=_index_filter(file_id, index_version, owner_id))
         return
 
     # Legacy IDs have no version between the document ID and the chunk marker.
     legacy_prefix = f"{file_id}:chunk:"
-    file_chunks = collection.get(where={"document_id": file_id}, include=[])
+    where: dict = (
+        {"$and": [{"document_id": file_id}, {"owner_id": owner_id}]}
+        if owner_id is not None
+        else {"document_id": file_id}
+    )
+    file_chunks = collection.get(where=where, include=[])
     legacy_ids = [chunk_id for chunk_id in file_chunks["ids"] if chunk_id.startswith(legacy_prefix)]
     if legacy_ids:
         batch_size = get_chroma_client().get_max_batch_size()
@@ -87,9 +99,11 @@ def delete_document_index(file_id: str, index_version: str | None) -> None:
             collection.delete(ids=legacy_ids[start:start + batch_size])
 
 
-def delete_document_chunks(file_id: str) -> None:
+def delete_document_chunks(file_id: str, owner_id: str | None = None) -> None:
     collection = get_document_collection()
-
-    collection.delete(
-        where={"document_id": file_id}
+    where: dict = (
+        {"$and": [{"document_id": file_id}, {"owner_id": owner_id}]}
+        if owner_id is not None
+        else {"document_id": file_id}
     )
+    collection.delete(where=where)
