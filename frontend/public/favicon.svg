@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="28 38 200 180" width="256" height="256" role="img" aria-label="VIT AI">
+  <style>
+    .duck-stroke { stroke: #0EA5E9; }
+    .duck-eye { fill: #0EA5E9; }
+    @media (prefers-color-scheme: dark) {
+      .duck-stroke { stroke: #7DD3FC; }
+      .duck-eye { fill: #7DD3FC; }
+    }
+  </style>
+  <g class="duck-stroke" fill="none" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 140 72 C 146 56, 162 48, 176 54 C 186 58, 191 67, 190 77 C 200 79, 210 78, 218 75 C 214 86, 202 92, 188 92" />
+    <path d="M 138 76 C 134 72, 136 66, 141 68" stroke-width="8.5" />
+    <path d="M 138 76 C 142 86, 152 98, 154 114 C 156 138, 138 158, 108 160 C 76 162, 46 152, 38 126 C 56 132, 74 122, 94 114 C 116 105, 138 104, 158 110 C 182 118, 194 138, 188 160 C 182 182, 156 194, 128 198 C 122 199, 118 204, 115 208 C 112 204, 109 199, 104 198 C 94 196, 88 186, 87 166 C 86 146, 89 128, 93 115" />
+  </g>
+  <circle class="duck-eye" cx="176" cy="69" r="5" />
+</svg>

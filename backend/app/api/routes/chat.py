@@ -11,6 +11,7 @@ from groq import APIError, APITimeoutError, RateLimitError
 from pymongo.errors import PyMongoError
 from starlette.concurrency import run_in_threadpool
 
+from app.api.routes.auth import CurrentOwnerId
 from app.repositories.conversations import add_message, create_conversation, list_recent_messages_for_llm
 from app.repositories.knowledge_bases import find_knowledge_base_by_id
 from app.schemas.chat import (
@@ -19,7 +20,7 @@ from app.schemas.chat import (
 )
 from app.schemas.conversation import ConversationCreate, MessageCreate, MessageResponse
 from app.schemas.retrieval import RetrievedChunk
-from app.services.groq_chat import GroqResponseError, ask_groq, stream_groq
+from app.services.groq_chat import GroqResponseError, stream_groq
 from app.services.rag import (
     build_general_prompt,
     build_rag_prompt,
@@ -33,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 @router.post("/chat/rag/stream")
 async def chat_with_documents_stream(
-    body: RagStreamRequest, request: Request,
+    body: RagStreamRequest, request: Request, owner_id: CurrentOwnerId,
 ) -> StreamingResponse:
     knowledge_base_id = body.knowledge_base_id
     title = None
@@ -47,13 +48,14 @@ async def chat_with_documents_stream(
         # Nếu không có conversation_id, tạo một conversation mới để lưu câu hỏi.
         if body.conversation_id is None:
             started = await run_in_threadpool(
-                create_conversation, ConversationCreate(content=body.question)
+                create_conversation, owner_id, ConversationCreate(content=body.question)
             )
             question = started.message
             title = started.conversation.title
         else:
             question = await run_in_threadpool(
                 add_message,
+                owner_id,
                 body.conversation_id,
                 MessageCreate(role="user", content=body.question),
             )
@@ -72,7 +74,7 @@ async def chat_with_documents_stream(
             user_message_id=question.id,
             title=title,
         ).model_dump_json(exclude_none=True) + "\n"
-        async with aclosing(stream_chat_answer(question, knowledge_base_id, request)) as events:
+        async with aclosing(stream_chat_answer(owner_id, question, knowledge_base_id, request)) as events:
             async for event in events:
                 yield event.model_dump_json(exclude_none=True) + "\n"
 
@@ -84,13 +86,13 @@ async def chat_with_documents_stream(
 
 
 async def stream_chat_answer(
-    question: MessageResponse, knowledge_base_id: str | None, request: Request,
+    owner_id: ObjectId, question: MessageResponse, knowledge_base_id: str | None, request: Request,
 ) -> AsyncIterator[RagStreamEvent]:
     conversation_id = question.conversation_id
     chunks: list[RetrievedChunk] = []
     try:
         history = await run_in_threadpool(
-            list_recent_messages_for_llm, conversation_id, question.id,
+            list_recent_messages_for_llm, owner_id, conversation_id, question.id,
         )
         if not is_casual_message(question.content):
             search_query = build_retrieval_query(question.content, history)
@@ -151,6 +153,7 @@ async def stream_chat_answer(
     try:
         saved = await run_in_threadpool(
             add_message,
+            owner_id,
             conversation_id,
             MessageCreate(
                 role="assistant",

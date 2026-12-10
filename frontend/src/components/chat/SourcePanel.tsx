@@ -1,18 +1,21 @@
 // Hiển thị các đoạn RAG tìm được và đánh dấu đoạn AI đã dẫn trong câu trả lời.
 
+import { useMemo } from 'react';
 import type { Source } from '../../types/chat';
 import Icon from '../Icon';
 
-export default function SourcePanel({ sources, answer }: { sources: Source[]; answer: string }) {
-  if (!sources.length) return null;
+const citationPattern = /\[\s*ngu[ồo]n\s+(\d+)\b[^\[\]\r\n]*\]/giu;
 
+export default function SourcePanel({ sources, answer }: { sources: Source[]; answer: string }) {
   // Đối chiếu nhãn [Nguồn N] trong câu trả lời với các đoạn thực tế hệ thống đã tìm thấy.
-  const citationNumbers = new Set(
+  const citationNumbers = useMemo(() => new Set(
     Array.from(
-      answer.normalize('NFC').matchAll(/\[\s*ngu[ồo]n\s+(\d+)\b[^\[\]\r\n]*\]/giu),
+      answer.normalize('NFC').matchAll(citationPattern),
       match => Number(match[1]),
     ),
-  );
+  ), [answer]);
+
+  if (!sources.length) return null;
 
   return (
     <details className="sources source-panel">

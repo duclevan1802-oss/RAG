@@ -15,4 +15,7 @@ python-docx>=1.1.2,<2
 sentence-transformers
 chromadb
 beanie>=2,<3
-fastapi-babel==1.0.0
+fastapi-babel
+pwdlib[argon2]
+email-validator
+PyJWT

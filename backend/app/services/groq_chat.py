@@ -6,7 +6,7 @@ from functools import lru_cache
 from langchain_groq import ChatGroq
 
 from app.core.config import settings
-from app.schemas.chat import ChatResponse, RagStreamEvent
+from app.schemas.chat import RagStreamEvent
 
 
 class GroqResponseError(Exception):
@@ -51,18 +51,6 @@ def build_messages(
     )
     messages.append(("human", prompt))
     return messages
-
-
-async def ask_groq(prompt: str) -> ChatResponse:
-    response = await get_groq_model().ainvoke(build_messages(prompt))
-    content = response.content
-    if not isinstance(content, str) or not content.strip():
-        raise GroqResponseError("Model chưa tạo được câu trả lời.")
-
-    return ChatResponse(
-        content=content.strip(),
-        done_reason=response.response_metadata.get("finish_reason"),
-    )
 
 
 async def stream_groq(

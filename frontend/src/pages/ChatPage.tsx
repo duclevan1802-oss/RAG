@@ -6,10 +6,13 @@ import type { KnowledgeBase } from '../types/document';
 import MessageList from '../components/chat/MessageList';
 import ChatComposer from '../components/chat/ChatComposer';
 import Icon from '../components/Icon';
+import BrandLogo from '../components/BrandLogo';
 
 interface Props {
   conversation: Conversation;
   knowledgeBases: KnowledgeBase[];
+  selectedBaseId: string;
+  onSelectBaseId: (id: string) => void;
   onDraftChange: (draft: string) => void;
   onLoadOlder: (beforeId: string, beforePrepend: () => void) => Promise<void>;
   onSend: (content: string, attachments: Attachment[], knowledgeBaseId: string) => void;
@@ -29,10 +32,9 @@ function isAtChatEnd(viewport: HTMLDivElement) {
 }
 
 export default function ChatPage({
-  conversation, knowledgeBases, onDraftChange, onLoadOlder, onSend, canStop, onStop,
+  conversation, knowledgeBases, selectedBaseId, onSelectBaseId, onDraftChange, onLoadOlder, onSend, canStop, onStop,
 }: Props) {
   const draft = conversation.draft ?? '';
-  const [selectedBaseId, setSelectedBaseId] = useState('');
   const [sourceError, setSourceError] = useState('');
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -157,7 +159,7 @@ export default function ChatPage({
               </div>
               <div className="welcome-visual" aria-hidden="true">
                 <span className="welcome-node welcome-node-file"><Icon name="file" size={25} /></span>
-                <span className="welcome-mark"><Icon name="spark" size={33} /></span>
+                <span className="welcome-mark"><BrandLogo size={40} /></span>
                 <span className="welcome-node welcome-node-chat"><Icon name="chat" size={22} /></span>
               </div>
             </div>
@@ -207,7 +209,7 @@ export default function ChatPage({
                 aria-label="Chọn nguồn tài liệu"
                 value={selectedBaseId}
                 onChange={event => {
-                  setSelectedBaseId(event.target.value);
+                  onSelectBaseId(event.target.value);
                   setSourceError('');
                 }}
               >

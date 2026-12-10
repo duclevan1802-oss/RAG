@@ -1,18 +1,25 @@
 // Điều hướng, chọn hội thoại và hiển thị kết nối API trên desktop và điện thoại.
 
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import type { Conversation } from '../../types/chat';
+import type { UserProfile } from '../../services/api';
 import Icon from '../Icon';
+import BrandLogo from '../BrandLogo';
 
 interface Props {
   page: 'chat' | 'documents';
   health: 'checking' | 'online' | 'offline';
+  theme: 'light' | 'dark';
+  user: UserProfile | null;
+  loggingOut?: boolean;
   conversations: Conversation[];
   activeId: string | null;
   onNavigate: (page: 'chat' | 'documents') => void;
   onSelect: (id: string | null) => void;
   onNew: () => void;
   onDelete: (id: string | null) => void;
+  onToggleTheme: (event?: MouseEvent<HTMLButtonElement>) => void;
+  onLogout: () => void;
 }
 
 const healthLabels = {
@@ -34,14 +41,14 @@ function isMobileLayout() {
 }
 
 function SidebarContent({
-  page, health,
-  conversations, activeId, onNavigate, onSelect, onNew, onDelete, onClose,
+  page, health, theme, user, loggingOut,
+  conversations, activeId, onNavigate, onSelect, onNew, onDelete, onToggleTheme, onLogout, onClose,
 }: Props & { onClose?: () => void }) {
   return (
     <>
       <div className="sidebar-heading">
         <div className="brand">
-          <span className="brand-mark"><Icon name="spark" size={22} /></span>
+          <span className="brand-mark"><BrandLogo size={26} /></span>
           <strong>VIT AI</strong>
         </div>
         {onClose && (
@@ -109,7 +116,41 @@ function SidebarContent({
       </section>
 
       <div className="sidebar-footer">
-        <p className={'connection-label ' + health} role="status"><i />{healthLabels[health]}</p>
+        {user && (
+          <div className="sidebar-user">
+            <div className="sidebar-user-info">
+              <span className="sidebar-user-avatar" aria-hidden="true">
+                <Icon name="person" size={17} />
+              </span>
+              <div className="sidebar-user-meta">
+                <strong title={user.full_name}>{user.full_name}</strong>
+                <span title={user.email}>@{user.username}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="icon-button logout-button"
+              aria-label="Đăng xuất"
+              title="Đăng xuất"
+              disabled={loggingOut}
+              onClick={onLogout}
+            >
+              <Icon name="logout" size={18} />
+            </button>
+          </div>
+        )}
+        <div className="sidebar-status-row">
+          <p className={'connection-label ' + health} role="status"><i />{healthLabels[health]}</p>
+          <button
+            type="button"
+            className="icon-button theme-toggle"
+            aria-label={theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+            title={theme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}
+            onClick={onToggleTheme}
+          >
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} />
+          </button>
+        </div>
       </div>
     </>
   );
@@ -142,7 +183,7 @@ function MobileSidebar(props: Props) {
           <Icon name="menu" size={23} />
         </button>
         <div className="brand">
-          <span className="brand-mark"><Icon name="spark" size={19} /></span>
+          <span className="brand-mark"><BrandLogo size={22} /></span>
           <strong>VIT AI</strong>
         </div>
         <button
@@ -182,6 +223,10 @@ function MobileSidebar(props: Props) {
             onSelect={id => {
               closeDrawer();
               props.onSelect(id);
+            }}
+            onLogout={() => {
+              closeDrawer();
+              props.onLogout();
             }}
           />
         </div>

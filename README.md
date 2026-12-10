@@ -52,7 +52,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 uvicorn app.main:app --reload
 ```
 
-API: http://localhost:8000/health · Swagger: http://localhost:8000/docs
+API: http://127.0.0.1:8000/health · Swagger: http://127.0.0.1:8000/docs
 
 ## Chạy frontend
 
@@ -63,11 +63,11 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 npm run dev
 ```
 
-Frontend: http://localhost:5173
+Frontend: http://127.0.0.1:5173
 
 ## Khởi động và thử chat
 
-Sau khi cài thư viện và điền cấu hình, chạy `.\start.ps1` từ thư mục gốc để mở cả frontend và backend.
+Sau khi cài thư viện và điền cấu hình, chạy `.\start.ps1` từ thư mục gốc và mở http://127.0.0.1:5173 để dùng VIT AI. Script khởi động cả frontend và backend.
 
 1. Gọi `POST /api/chat` trong Swagger để kiểm tra kết nối Groq.
 2. Mở VIT AI, chọn một bộ tài liệu đã được xử lý và hỏi một câu có đáp án trong tài liệu để kiểm tra streaming và nguồn tham khảo.

@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from datetime import timedelta 
 
 # Frontend cũng đọc JSON này để giới hạn file và câu hỏi nhất quán với backend.
 _path = Path(__file__).resolve().parents[3] / "shared" / "constants.json"
@@ -21,3 +22,9 @@ CONVERSATION_AUTO_TITLE_LENGTH = _constants["conversation_auto_title_length"]
 RETRIEVAL_MAX_DISTANCE = (_constants[ "retrieval_max_distance"])
 RETRIEVAL_MIN_TEXT_LENGTH = (_constants["retrieval_min_text_length"])
 BATCH_SIZE = 8
+MIN_LENGTH = _constants["min_length"]
+MAX_LENGTH = _constants["max_length"]
+PASSWORD_MIN_LENGTH = _constants["password_min_length"]
+PASSWORD_MAX_LENGTH = _constants["password_max_length"]
+REFRESH_SESSION_LIFETIME = timedelta(days=3)
+ACCESS_SESSION_LIFETIME = timedelta(minutes=15)

@@ -24,5 +24,7 @@ class Settings(BaseSettings):
     chroma_dir: Path = BACKEND_DIR.parent / "storage" / "chroma"
     chroma_collection: str = "vietnamese_documents_v1"
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173",]
+    jwt_secret_key: SecretStr
+    refresh_cookie_secure: bool = True
     
 settings = Settings()

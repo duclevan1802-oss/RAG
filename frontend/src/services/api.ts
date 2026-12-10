@@ -9,8 +9,109 @@ import type {
 } from '../types/chat';
 
 
-// Dùng địa chỉ từ cấu hình Vite và bỏ dấu gạch cuối để ghép đường dẫn endpoint.
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
+
+export type AuthFieldErrors = Record<string, string>;
+
+export interface UserProfile {
+  id: string;
+  full_name: string;
+  username: string;
+  email: string;
+  role: 'user' | 'admin';
+  is_active: boolean;
+  is_verified: boolean;
+  created_at: string;
+  updated_at: string;
+  email_verified_at: string | null;
+}
+
+export class ApiValidationError extends Error {
+  fieldErrors: AuthFieldErrors;
+
+  constructor(message: string, fieldErrors: AuthFieldErrors = {}) {
+    super(message);
+    this.name = 'ApiValidationError';
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+let refreshInFlight: Promise<string | null> | null = null;
+let authTokenChangeHandler: ((token: string | null) => void) | null = null;
+
+export function setAuthTokenChangeHandler(handler: ((token: string | null) => void) | null) {
+  authTokenChangeHandler = handler;
+}
+
+function cleanValidationMessage(message: string): string {
+  return message.replace(/^Value error,\s*/i, '').trim();
+}
+
+function parseValidationDetail(detail: unknown): { message: string; fieldErrors: AuthFieldErrors } {
+  if (typeof detail === 'string') {
+    return { message: detail, fieldErrors: {} };
+  }
+  if (!Array.isArray(detail) || detail.length === 0) {
+    return { message: '', fieldErrors: {} };
+  }
+
+  const fieldErrors: AuthFieldErrors = {};
+  let firstMessage = '';
+
+  for (const item of detail) {
+    if (!item || typeof item !== 'object') continue;
+    const rawMsg = 'msg' in item && typeof item.msg === 'string' ? cleanValidationMessage(item.msg) : '';
+    if (!rawMsg) continue;
+    if (!firstMessage) firstMessage = rawMsg;
+
+    const loc = 'loc' in item && Array.isArray(item.loc) ? item.loc : [];
+    const field = typeof loc[1] === 'string' ? loc[1] : null;
+    if (field && !fieldErrors[field]) {
+      fieldErrors[field] = rawMsg;
+    } else if (!field && rawMsg.toLowerCase().includes('xác nhận mật khẩu') && !fieldErrors.confirm_password) {
+      fieldErrors.confirm_password = rawMsg;
+    }
+  }
+
+  return { message: firstMessage, fieldErrors };
+}
+
+async function fetchConversationApi(path: string, accessToken: string, options: RequestInit = {}) {
+  const buildHeaders = (token: string) => {
+    const headers = new Headers(options.headers);
+    headers.set('Authorization', `Bearer ${token}`);
+    return headers;
+  };
+
+  let response = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers: buildHeaders(accessToken),
+  });
+
+  if (response.status !== 401 || options.signal?.aborted) {
+    return response;
+  }
+
+  const refreshedToken = await restoreSession().catch(() => null);
+  if (!refreshedToken) {
+    authTokenChangeHandler?.(null);
+    throw new Error('Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.');
+  }
+
+  authTokenChangeHandler?.(refreshedToken);
+  response = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers: buildHeaders(refreshedToken),
+  });
+
+  if (response.status === 401) {
+    authTokenChangeHandler?.(null);
+    throw new Error('Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.');
+  }
+
+  return response;
+}
+
 export async function checkHealth(signal?: AbortSignal): Promise<boolean> {
   const response = await fetch(`${API_BASE_URL}/health`, { signal });
   if (!response.ok) return false;
@@ -197,13 +298,14 @@ export async function sendRagQuestion(
 }
 
 export async function streamRagQuestion(
+  accessToken: string,
   question: string,
   knowledgeBaseId: string,
   conversationId: string | null,
   onEvent: (event: RagStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/api/chat/rag/stream`, {
+  const response = await fetchConversationApi('/api/chat/rag/stream', accessToken, {
     method: 'POST',
     signal,
     headers: { 'Content-Type': 'application/json' },
@@ -253,10 +355,8 @@ export async function streamRagQuestion(
     reader.releaseLock();
   }
 }
-export async function getConversations(): Promise<ConversationFromApi[]> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/conversations`,
-  );
+export async function getConversations(accessToken: string): Promise<ConversationFromApi[]> {
+  const response = await fetchConversationApi('/api/conversations', accessToken);
 
   if (!response.ok) {
     throw new Error('Không tải được danh sách hội thoại.');
@@ -266,14 +366,13 @@ export async function getConversations(): Promise<ConversationFromApi[]> {
 }
 
 export async function getConversationMessagePage(
+  accessToken: string,
   conversationId: string,
   beforeId?: string,
 ): Promise<MessagePageFromApi> {
   const path = `/api/conversations/${encodeURIComponent(conversationId)}/messages/page`;
   const query = beforeId ? `?${new URLSearchParams({ before_id: beforeId })}` : '';
-  const response = await fetch(
-    `${API_BASE_URL}${path}${query}`,
-  );
+  const response = await fetchConversationApi(path + query, accessToken);
 
   if (!response.ok) {
     throw new Error('Không tải được tin nhắn của hội thoại.');
@@ -283,10 +382,12 @@ export async function getConversationMessagePage(
 }
 
 export async function deleteConversation(
+  accessToken: string,
   conversationId: string,
 ): Promise<void> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/conversations/${encodeURIComponent(conversationId)}`,
+  const response = await fetchConversationApi(
+    `/api/conversations/${encodeURIComponent(conversationId)}`,
+    accessToken,
     {
       method: 'DELETE',
     },
@@ -306,5 +407,126 @@ export async function deleteConversation(
     }
 
     throw new Error(errorMessage);
+  }
+}
+
+type LoginResponse = {
+  access_token: string;
+  token_type: 'bearer';
+};
+
+export async function loginUser(
+  usernameOrEmail: string,
+  password: string,
+): Promise<LoginResponse> {
+  const response = await fetch(`${API_BASE_URL}/api/login`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      username_or_email: usernameOrEmail,
+      password,
+    }),
+  });
+
+  if (response.status === 401) {
+    throw new Error('Tên đăng nhập, email hoặc mật khẩu không đúng.');
+  }
+  if (response.status === 422) {
+    const result = await response.json().catch(() => null);
+    const parsed = parseValidationDetail(result?.detail);
+    throw new ApiValidationError(
+      parsed.message || 'Vui lòng kiểm tra lại thông tin đăng nhập.',
+      parsed.fieldErrors,
+    );
+  }
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    throw new Error(
+      typeof result?.detail === 'string'
+        ? result.detail
+        : 'Hiện chưa thể đăng nhập. Vui lòng thử lại.',
+    );
+  }
+
+  return response.json();
+}
+
+type RegisterRequest = {
+  full_name: string;
+  username: string;
+  email: string;
+  password: string;
+  confirm_password: string;
+};
+
+export async function registerUser(data: RegisterRequest): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+
+  if (response.ok) return;
+
+  const result = await response.json().catch(() => null);
+  const parsed = parseValidationDetail(result?.detail);
+
+  if (Object.keys(parsed.fieldErrors).length > 0) {
+    throw new ApiValidationError(
+      parsed.message || 'Vui lòng kiểm tra lại thông tin đăng ký.',
+      parsed.fieldErrors,
+    );
+  }
+
+  if (parsed.message) {
+    throw new Error(parsed.message);
+  }
+
+  throw new Error('Không thể tạo tài khoản. Vui lòng thử lại.');
+}
+
+export async function restoreSession(): Promise<string | null> {
+  if (refreshInFlight) return refreshInFlight;
+
+  refreshInFlight = (async () => {
+    const response = await fetch(`${API_BASE_URL}/api/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+
+    if (response.status === 401) return null;
+
+    if (!response.ok) {
+      throw new Error('Không thể kiểm tra phiên đăng nhập.');
+    }
+
+    const result: LoginResponse = await response.json();
+    return result.access_token;
+  })().finally(() => {
+    refreshInFlight = null;
+  });
+
+  return refreshInFlight;
+}
+
+export async function getCurrentUser(accessToken: string): Promise<UserProfile> {
+  const response = await fetchConversationApi('/api/me', accessToken);
+
+  if (!response.ok) {
+    throw new Error('Không tải được thông tin tài khoản.');
+  }
+
+  return response.json();
+}
+
+export async function logoutUser(): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/logout`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+
+  if (!response.ok && response.status !== 204) {
+    throw new Error('Không thể đăng xuất lúc này. Vui lòng thử lại.');
   }
 }

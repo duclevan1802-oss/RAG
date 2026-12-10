@@ -41,6 +41,7 @@ def conversation_from_mongo(document: dict) -> ConversationResponse:
 
 
 def create_conversation(
+    owner_id: ObjectId,
     data: ConversationCreate,
 ) -> ConversationStarted:
     now = datetime.now(timezone.utc)
@@ -58,6 +59,7 @@ def create_conversation(
 
     conversation_document = {
         "_id": conversation_id,
+        "owner_id": owner_id,
         "title": title,
         "created_at": now,
         "updated_at": now,
@@ -106,6 +108,7 @@ def create_conversation(
 
 
 def list_conversations(
+    owner_id: ObjectId,
     skip: int = 0,
     limit: int = 20,
 ) -> list[ConversationResponse]:
@@ -115,7 +118,7 @@ def list_conversations(
 
         documents = (
             collection
-            .find({})
+            .find({"owner_id": owner_id})
             .sort("updated_at", -1)
             .skip(skip)
             .limit(limit)
@@ -176,6 +179,7 @@ def message_from_mongo(document: dict) -> MessageResponse:
     )
 
 def add_message(
+    owner_id: ObjectId,
     conversation_id: str,
     data: MessageCreate,
 ) -> MessageResponse:
@@ -198,8 +202,9 @@ def add_message(
         messages = database["messages"]
 
         def save(session: ClientSession) -> None:
+            owned_conversation = {"_id": object_id, "owner_id": owner_id}
             conversation = conversations.find_one(
-                {"_id": object_id}, {"title": 1, "updated_at": 1}, session=session,
+                owned_conversation, {"title": 1, "updated_at": 1}, session=session,
             )
             if conversation is None:
                 raise LookupError("Không tìm thấy hội thoại.")
@@ -211,7 +216,7 @@ def add_message(
                     previous = previous.replace(tzinfo=timezone.utc)
                 updated_at = max(now, previous + timedelta(milliseconds=1))
             conversations.update_one(
-                {"_id": object_id}, {"$set": {"updated_at": updated_at}}, session=session,
+                owned_conversation, {"$set": {"updated_at": updated_at}}, session=session,
             )
             messages.insert_one(document, session=session)
 
@@ -224,7 +229,7 @@ def add_message(
                 )
                 if first_user is not None and first_user["_id"] == document["_id"]:
                     conversations.update_one(
-                        {"_id": object_id},
+                        owned_conversation,
                         {"$set": {"title": data.content[:CONVERSATION_AUTO_TITLE_LENGTH]}},
                         session=session,
                     )
@@ -236,6 +241,7 @@ def add_message(
 
 
 def list_messages(
+    owner_id: ObjectId,
     conversation_id: str,
     skip: int = 0,
     limit: int = 100,
@@ -246,7 +252,7 @@ def list_messages(
         database = client[settings.mongodb_database]
 
         conversation = database["conversations"].find_one(
-            {"_id": object_id}
+            {"_id": object_id, "owner_id": owner_id}, {"_id": 1}
         )
 
         if conversation is None:
@@ -270,6 +276,7 @@ def list_messages(
 
 # Sắp xếp theo thời điểm và ID để phân trang ổn định khi nhiều tin có cùng thời điểm lưu.
 def list_message_page(
+    owner_id: ObjectId,
     conversation_id: str,
     before_id: str | None,
     limit: int,
@@ -279,7 +286,7 @@ def list_message_page(
 
     with create_mongo_client() as client:
         database = client[settings.mongodb_database]
-        if database["conversations"].find_one({"_id": object_id}, {"_id": 1}) is None:
+        if database["conversations"].find_one({"_id": object_id, "owner_id": owner_id}, {"_id": 1}) is None:
             raise LookupError("Không tìm thấy hội thoại.")
 
         collection = database["messages"]
@@ -312,6 +319,7 @@ def list_message_page(
 
 
 def list_recent_messages_for_llm(
+    owner_id: ObjectId,
     conversation_id: str,
     current_message_id: str,
     limit: int = 10,
@@ -337,10 +345,7 @@ def list_recent_messages_for_llm(
         conversation = database[
             "conversations"
         ].find_one(
-            {
-                "_id":
-                    conversation_object_id,
-            }
+            {"_id": conversation_object_id, "owner_id": owner_id}, {"_id": 1}
         )
 
         if conversation is None:
@@ -414,6 +419,7 @@ def list_recent_messages_for_llm(
 
 
 def delete_conversation(
+    owner_id: ObjectId,
     conversation_id: str,
 ) -> ConversationDeleteResponse:
     object_id = parse_conversation_id(conversation_id)
@@ -424,7 +430,7 @@ def delete_conversation(
         with client.start_session() as session:
             with session.start_transaction():
                 result = database["conversations"].delete_one(
-                    {"_id": object_id},
+                    {"_id": object_id, "owner_id": owner_id},
                     session=session,
                 )
 

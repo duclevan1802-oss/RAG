@@ -81,9 +81,9 @@ export default function ChatComposer({
           <button
             type="button"
             className="attach-button"
-            aria-label="Chọn tệp đính kèm"
-            title="Chọn tệp đính kèm"
-            onClick={() => fileInput.current?.click()}
+            disabled
+            aria-label="Đính kèm tệp trực tiếp chưa khả dụng — hãy tải tệp trong Kho tài liệu"
+            title="Tải tệp trong mục Kho tài liệu để tra cứu"
           >
             <Icon name="clip" size={19} />
           </button>

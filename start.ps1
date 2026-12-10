@@ -83,8 +83,7 @@ try {
     }
 
     Write-Host ''
-    Write-Host 'Frontend: http://127.0.0.1:5173'
-    Write-Host 'Backend docs: http://127.0.0.1:8000/docs'
+    Write-Host 'Open VIT AI: http://127.0.0.1:5173'
     Write-Host 'Logs below; press Ctrl+C to stop processes started by this script.'
     Write-Host "Log files: $logDir"
 

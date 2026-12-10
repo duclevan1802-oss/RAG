@@ -9,7 +9,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 npm run dev
 ```
 
-Mở http://localhost:5173. Build production: `npm run build`.
+Mở http://127.0.0.1:5173. Build production: `npm run build`.
 
 ## Cấu trúc
 

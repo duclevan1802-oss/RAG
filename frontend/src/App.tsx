@@ -1,11 +1,13 @@
 // Quản lý điều hướng, dữ liệu kho tài liệu, lịch sử và luồng gửi câu hỏi của ứng dụng.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import Sidebar from './components/layout/Sidebar';
 import ChatPage from './pages/ChatPage';
 import KnowledgeBasePage from './pages/KnowledgeBasePage';
 import KnowledgeBaseDetailPage from './pages/KnowledgeBaseDetailPage';
 import Icon from './components/Icon';
+import BrandLogo from './components/BrandLogo';
 import type { DocumentListState, KnowledgeBase } from './types/document';
 import type { Attachment, Conversation, RagSourceFromApi, RagStreamEvent, Source } from './types/chat';
 import {
@@ -15,18 +17,24 @@ import {
   deleteDocument,
   getConversationMessagePage,
   getConversations,
+  getCurrentUser,
   getDocuments,
   getKnowledgeBases,
+  logoutUser,
+  restoreSession,
+  setAuthTokenChangeHandler,
   streamRagQuestion,
   uploadDocument,
+  type UserProfile,
 } from './services/api';
 import constants from '../../shared/constants.json';
+import LoginPage from './pages/LoginPage';
 
-function requestWorkspaceOverview() {
+function requestWorkspaceOverview(accessToken: string) {
   return {
     health: checkHealth(AbortSignal.timeout(5000)),
     bases: getKnowledgeBases(),
-    conversations: getConversations(),
+    conversations: getConversations(accessToken),
   };
 }
 
@@ -49,7 +57,212 @@ function freshConversation(): Conversation {
     messages: [],
   };
 }
+function getInitialTheme(): 'light' | 'dark' {
+  try {
+    const saved = window.localStorage.getItem('vit-ai-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // Bỏ qua khi trình duyệt chặn truy cập localStorage.
+  }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
 export default function App() {
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [status, setStatus] = useState<'checking' | 'ready' | 'error'>('checking');
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
+  const restoreRequest = useRef<Promise<string | null> | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem('vit-ai-theme', theme);
+    } catch {
+      // Bỏ qua nếu không thể lưu tùy chọn giao diện.
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    setAuthTokenChangeHandler(token => {
+      setAccessToken(token);
+      if (token === null) setUser(null);
+    });
+    return () => setAuthTokenChangeHandler(null);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    if (restoreRequest.current === null) {
+      restoreRequest.current = restoreSession();
+    }
+
+    restoreRequest.current
+      .then(token => {
+        if (!active) return;
+        setAccessToken(token);
+        setStatus('ready');
+      })
+      .catch(() => {
+        if (active) setStatus('error');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!accessToken) {
+      setUser(null);
+      return;
+    }
+
+    let cancelled = false;
+    void getCurrentUser(accessToken)
+      .then(profile => {
+        if (!cancelled) setUser(profile);
+      })
+      .catch(() => {
+        // Nếu hết phiên, fetchConversationApi đã tự chuyển về màn hình đăng nhập.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
+
+  async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logoutUser();
+    } catch {
+      // Vẫn xóa phiên trên client để người dùng thoát ngay cả khi mạng gián đoạn.
+    } finally {
+      setAccessToken(null);
+      setUser(null);
+      setLoggingOut(false);
+    }
+  }
+
+  function retryRestore() {
+    restoreRequest.current = restoreSession();
+    setStatus('checking');
+    restoreRequest.current
+      .then(token => {
+        setAccessToken(token);
+        setStatus('ready');
+      })
+      .catch(() => setStatus('error'));
+  }
+
+  if (status === 'checking') {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card auth-status-card" role="status">
+          <span className="status-spinner" />
+          <p>Đang kiểm tra phiên đăng nhập…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === 'error') {
+    return (
+      <div className="auth-shell">
+        <main className="auth-card auth-status-card">
+          <div className="auth-brand">
+            <span className="brand-mark"><BrandLogo size={26} /></span>
+            <strong>VIT AI</strong>
+          </div>
+          <p className="auth-alert is-error" role="alert">Không thể kết nối để kiểm tra phiên đăng nhập.</p>
+          <button type="button" className="primary auth-submit" onClick={retryRestore}>Thử lại</button>
+        </main>
+      </div>
+    );
+  }
+
+  if (accessToken === null) {
+    return <LoginPage onLogin={setAccessToken} />;
+  }
+
+  function handleToggleTheme(event?: MouseEvent<HTMLButtonElement>) {
+    const nextTheme: 'light' | 'dark' = theme === 'dark' ? 'light' : 'dark';
+    const root = document.documentElement;
+    const rect = event?.currentTarget?.getBoundingClientRect();
+    const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+    const y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+
+    root.style.setProperty('--theme-x', `${x}px`);
+    root.style.setProperty('--theme-y', `${y}px`);
+    root.style.setProperty('--theme-r', `${endRadius}px`);
+
+    const doc = document as Document & {
+      startViewTransition?: (update: () => void) => { finished: Promise<void> };
+    };
+
+    if (typeof doc.startViewTransition === 'function') {
+      doc.startViewTransition(() => {
+        flushSync(() => {
+          setTheme(nextTheme);
+        });
+        root.dataset.theme = nextTheme;
+      });
+      return;
+    }
+
+    // Fallback cho trình duyệt chưa hỗ trợ View Transitions API.
+    const ripple = document.createElement('span');
+    ripple.className = 'theme-ripple-fallback';
+    ripple.style.setProperty('--theme-x', `${x}px`);
+    ripple.style.setProperty('--theme-y', `${y}px`);
+    ripple.style.setProperty('--theme-r', `${endRadius}px`);
+    ripple.style.background = nextTheme === 'dark' ? '#0c131d' : '#e8f3fc';
+    document.body.appendChild(ripple);
+
+    window.setTimeout(() => {
+      setTheme(nextTheme);
+      root.dataset.theme = nextTheme;
+    }, 260);
+    window.setTimeout(() => {
+      ripple.remove();
+    }, 680);
+  }
+
+  return (
+    <Workspace
+      accessToken={accessToken}
+      user={user}
+      loggingOut={loggingOut}
+      theme={theme}
+      onToggleTheme={handleToggleTheme}
+      onLogout={handleLogout}
+    />
+  );
+}
+
+function Workspace({
+  accessToken,
+  user,
+  loggingOut,
+  theme,
+  onToggleTheme,
+  onLogout,
+}: {
+  accessToken: string;
+  user: UserProfile | null;
+  loggingOut: boolean;
+  theme: 'light' | 'dark';
+  onToggleTheme: (event?: MouseEvent<HTMLButtonElement>) => void;
+  onLogout: () => void;
+}) {
   const [page, setPage] = useState<'chat' | 'documents'>('chat');
   const [conversations, setConversations] = useState<Conversation[]>(() => [freshConversation()]);
   const overviewRequestsRef = useRef<ReturnType<typeof requestWorkspaceOverview> | null>(null);
@@ -71,6 +284,7 @@ export default function App() {
   const [uploading, setUploading] = useState(false);
   const [documentLists, setDocumentLists] = useState<Partial<Record<string, DocumentListState>>>({});
   const [selectedBase, setSelectedBase] = useState<string | null>(null);
+  const [chatBaseId, setChatBaseId] = useState('');
   const [health, setHealth] = useState<'checking' | 'online' | 'offline'>('checking');
   const active =
     conversations.find(
@@ -99,7 +313,7 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     // Dùng lại các promise khởi động khi React StrictMode chạy lại effect trong lúc phát triển.
-    const requests = overviewRequestsRef.current ??= requestWorkspaceOverview();
+    const requests = overviewRequestsRef.current ??= requestWorkspaceOverview(accessToken);
 
     void requests.health.then(ok => {
       if (!cancelled) setHealth(ok ? 'online' : 'offline');
@@ -134,8 +348,8 @@ export default function App() {
         ...history.filter(saved => !current.some(item => item.id === saved.id)),
       ]);
       setHistoryError('');
-    }).catch(() => {
-      if (!cancelled) setHistoryError('Không tải được lịch sử hội thoại.');
+    }).catch((error: unknown) => {
+      if (!cancelled) setHistoryError(error instanceof Error ? error.message : 'Không tải được lịch sử hội thoại.');
     });
 
     return () => {
@@ -264,6 +478,7 @@ async function handleDeleteConversation(
   try {
     if (conversationId !== null) {
       await deleteConversation(
+        accessToken,
         conversationId
       );
     }
@@ -287,13 +502,6 @@ async function handleDeleteConversation(
         : [freshConversation()];
     });
 
-    if (
-      active.id === conversationId
-    ) {
-      setActiveId(
-        nextConversation?.id ?? null
-      );
-    }
     if (active.id === conversationId) {
       setActiveId(nextConversation?.id ?? null);
       void loadConversationMessages(nextConversation?.id ?? null);
@@ -352,7 +560,7 @@ async function loadConversationMessages(id: string | null, beforeId?: string, be
 
   try {
     // Lần đầu lấy trang mới nhất. Khi có beforeId, tải tin đứng trước và chèn lên đầu.
-    const messagePage = await getConversationMessagePage(id, beforeId);
+    const messagePage = await getConversationMessagePage(accessToken, id, beforeId);
     const messages = messagePage.messages.map(message => ({
       id: message.id,
       role: message.role,
@@ -461,7 +669,7 @@ async function send(
   }
 
   try {
-    await streamRagQuestion(content, knowledgeBaseId, initialId, event => {
+    await streamRagQuestion(accessToken, content, knowledgeBaseId, initialId, event => {
       switch (event.type) {
         case 'started':
           started = event;
@@ -560,6 +768,8 @@ const chatContent =
       key={active.id ?? 'unsaved-draft'}
       conversation={active}
       knowledgeBases={bases}
+      selectedBaseId={chatBaseId}
+      onSelectBaseId={setChatBaseId}
       onDraftChange={handleDraftChange}
       onLoadOlder={(beforeId, beforePrepend) => loadConversationMessages(active.id, beforeId, beforePrepend)}
       onSend={send}
@@ -573,6 +783,9 @@ const chatContent =
       <Sidebar
         page={page}
         health={health}
+        theme={theme}
+        user={user}
+        loggingOut={loggingOut}
         onNavigate={destination => {
           setPage(destination);
           setSelectedBase(null);
@@ -582,12 +795,28 @@ const chatContent =
         onSelect={handleSelectConversation}
         onNew={newChat}
         onDelete={handleDeleteConversation}
+        onToggleTheme={onToggleTheme}
+        onLogout={onLogout}
       />
       <main className="main" id="workspace-main" tabIndex={-1}>
         {(basesError || historyError || uploading) && (
           <div className="workspace-notices">
-            {basesError && <p className="error" role="alert">{basesError}</p>}
-            {historyError && <p className="error" role="alert">{historyError}</p>}
+            {basesError && (
+              <div className="notice-row" role="alert">
+                <p className="error">{basesError}</p>
+                <button type="button" className="icon-button notice-dismiss" aria-label="Đóng thông báo lỗi" onClick={() => setBasesError('')}>
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+            )}
+            {historyError && (
+              <div className="notice-row" role="alert">
+                <p className="error">{historyError}</p>
+                <button type="button" className="icon-button notice-dismiss" aria-label="Đóng thông báo lỗi" onClick={() => setHistoryError('')}>
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+            )}
             {uploading && (
               <p className="working-notice" role="status">
                 <i className="status-spinner" />Đang tải và xử lý tài liệu…

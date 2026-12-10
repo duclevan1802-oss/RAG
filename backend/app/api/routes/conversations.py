@@ -2,6 +2,7 @@
 from fastapi import APIRouter, HTTPException, Query
 from pymongo.errors import PyMongoError
 
+from app.api.routes.auth import CurrentOwnerId
 from app.repositories.conversations import (
     add_message,
     create_conversation,
@@ -55,9 +56,10 @@ def run_conversation_action(function, *args):
     response_model=ConversationStarted,
     status_code=201,
 )
-def create(body: ConversationCreate):
+def create(body: ConversationCreate, owner_id: CurrentOwnerId):
     return run_conversation_action(
         create_conversation,
+        owner_id,
         body,
     )
 
@@ -67,11 +69,13 @@ def create(body: ConversationCreate):
     response_model=list[ConversationResponse],
 )
 def get_all(
+    owner_id: CurrentOwnerId,
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
 ):
     return run_conversation_action(
         list_conversations,
+        owner_id,
         skip,
         limit,
     )
@@ -83,11 +87,13 @@ def get_all(
     status_code=201,
 )
 def create_message(
+    owner_id: CurrentOwnerId,
     conversation_id: str,
     body: MessageCreate,
 ):
     return run_conversation_action(
         add_message,
+        owner_id,
         conversation_id,
         body,
     )
@@ -98,12 +104,14 @@ def create_message(
     response_model=list[MessageResponse],
 )
 def get_messages(
+    owner_id: CurrentOwnerId,
     conversation_id: str,
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=200),
 ):
     return run_conversation_action(
         list_messages,
+        owner_id,
         conversation_id,
         skip,
         limit,
@@ -113,19 +121,21 @@ def get_messages(
 # Frontend lấy tin mới nhất lần đầu, sau đó dùng before_id để tải các trang cũ hơn.
 @router.get("/{conversation_id}/messages/page", response_model=MessagePage)
 def get_message_page(
+    owner_id: CurrentOwnerId,
     conversation_id: str,
     before_id: str | None = Query(default=None, min_length=1, max_length=128),
     limit: int = Query(default=50, ge=1, le=100),
 ):
-    return run_conversation_action(list_message_page, conversation_id, before_id, limit)
+    return run_conversation_action(list_message_page, owner_id, conversation_id, before_id, limit)
 
 
 @router.delete(
     "/{conversation_id}",
     response_model=ConversationDeleteResponse,
 )
-def delete(conversation_id: str):
+def delete(conversation_id: str, owner_id: CurrentOwnerId):
     return run_conversation_action(
         delete_conversation,
+        owner_id,
         conversation_id,
     )

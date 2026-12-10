@@ -5,6 +5,7 @@ import type { Message } from '../../types/chat';
 import AttachmentList from './AttachmentList';
 import SourcePanel from './SourcePanel';
 import Icon from '../Icon';
+import BrandLogo from '../BrandLogo';
 
 const activityDots = <span className="activity-dots" aria-hidden="true"><i /><i /><i /></span>;
 
@@ -35,7 +36,7 @@ export default memo(function MessageBubble({ message }: { message: Message }) {
 
   return (
     <article className={'message ' + message.role + (message.replyToMessageId ? ' is-new-reply' : '')}>
-      {!user && <span className="message-avatar"><Icon name="spark" size={19} /></span>}
+      {!user && <span className="message-avatar"><BrandLogo size={22} /></span>}
       <div className="message-body">
         {!user && <strong className="message-author">VIT AI</strong>}
         {showThinking && (
