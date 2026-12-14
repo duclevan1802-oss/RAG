@@ -13,6 +13,8 @@ interface Props {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   onChange: (value: string) => void;
   onSend: (content: string, attachments: Attachment[]) => void;
+  onUploadFiles?: (files: File[]) => void;
+  uploading?: boolean;
   canStop: boolean;
   onStop: () => void;
   sourceControl?: ReactNode;
@@ -21,7 +23,7 @@ interface Props {
 const maxSizeMb = constants.max_file_size_bytes / 1024 / 1024;
 
 export default function ChatComposer({
-  value, inputRef, onChange, onSend, canStop, onStop, sourceControl,
+  value, inputRef, onChange, onSend, onUploadFiles, uploading, canStop, onStop, sourceControl,
 }: Props) {
   const { t, i18n } = useTranslation();
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -48,55 +50,59 @@ export default function ChatComposer({
   }
 
   function selectFiles(files: File[]) {
-    const validFiles = files.filter(file => file.size <= constants.max_file_size_bytes);
+    if (uploading || !files.length) return;
+    const validFiles = files.filter(file =>
+      constants.allowed_extensions.some(extension => file.name.toLowerCase().endsWith(extension)) &&
+      file.size <= constants.max_file_size_bytes,
+    );
     setError(validFiles.length < files.length
       ? t('chat.composer.invalidFiles', { maxMb: maxSizeMb })
       : '');
-    setAttachments(old => [...old, ...validFiles.map(file => ({
-      id: crypto.randomUUID(),
-      filename: file.name,
-    }))]);
+    if (validFiles.length && onUploadFiles) {
+      onUploadFiles(validFiles);
+    }
   }
 
   return (
     <div className="composer-wrap">
       <form className="composer" onSubmit={event => event.preventDefault()}>
-        <textarea
-          ref={inputRef}
-          aria-label={t('chat.composer.send')}
-          placeholder={t('chat.composer.placeholder')}
-          rows={1}
-          value={value}
-          onChange={event => onChange(event.target.value)}
-          onKeyDown={event => {
-            // Shift + Enter xuống dòng. Enter trong lúc bộ gõ còn ghép chữ sẽ không gửi câu hỏi.
-            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            send();
-          }}
-        />
         <AttachmentList attachments={attachments} onRemove={id => {
           setAttachments(old => old.filter(attachment => attachment.id !== id));
           setError('');
         }} />
-        <div className="composer-tools">
+        <div className="composer-row">
           <button
             type="button"
             className="attach-button"
-            disabled
+            disabled={uploading || !onUploadFiles}
             aria-label={t('chat.composer.attachAria')}
             title={t('chat.composer.attachTitle')}
+            onClick={() => fileInput.current?.click()}
           >
             <Icon name="clip" size={19} />
           </button>
+          <textarea
+            ref={inputRef}
+            aria-label={t('chat.composer.send')}
+            placeholder={t('chat.composer.placeholder')}
+            rows={1}
+            value={value}
+            onChange={event => onChange(event.target.value)}
+            onKeyDown={event => {
+              // Shift + Enter xuống dòng. Enter trong lúc bộ gõ còn ghép chữ sẽ không gửi câu hỏi.
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              send();
+            }}
+          />
           {sourceControl}
           {canStop ? (
             <button key="stop" className="send-button stop-button" type="button" onClick={onStop} aria-label={t('chat.composer.stop')} title={t('chat.composer.stop')}>
-              <Icon name="stop" size={21} />
+              <Icon name="stop" size={20} />
             </button>
           ) : (
             <button key="send" className="send-button" type="button" onClick={send} disabled={!value.trim() && !attachments.length} aria-label={t('chat.composer.send')} title={t('chat.composer.send')}>
-              <Icon name="arrow" size={21} />
+              <Icon name="arrow" size={20} />
             </button>
           )}
         </div>
@@ -105,7 +111,7 @@ export default function ChatComposer({
           type="file"
           hidden
           multiple
-          accept=".pdf,.docx,image/*"
+          accept={constants.allowed_extensions.join(',')}
           onChange={event => {
             selectFiles(Array.from(event.target.files ?? []));
             event.target.value = '';

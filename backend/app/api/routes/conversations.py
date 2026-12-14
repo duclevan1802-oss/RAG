@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Query
 from pymongo.errors import PyMongoError
 
-from app.api.routes.auth import CurrentOwnerId
+from app.api.dependencies import CurrentOwnerId
 from app.core.errors import ApiError
 from app.repositories.conversations import (
     add_message,
@@ -68,10 +68,7 @@ def create(body: ConversationCreate, owner_id: CurrentOwnerId):
     )
 
 
-@router.get(
-    "",
-    response_model=list[ConversationResponse],
-)
+@router.get("", response_model=list[ConversationResponse],)
 def get_all(
     owner_id: CurrentOwnerId,
     skip: int = Query(default=0, ge=0),
@@ -85,11 +82,7 @@ def get_all(
     )
 
 
-@router.post(
-    "/{conversation_id}/messages",
-    response_model=MessageResponse,
-    status_code=201,
-)
+@router.post("/{conversation_id}/messages", response_model=MessageResponse, status_code=201,)
 def create_message(
     owner_id: CurrentOwnerId,
     conversation_id: str,

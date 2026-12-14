@@ -27,6 +27,7 @@ void i18n.use(initReactI18next).init({
   },
   lng: initialLanguage,
   fallbackLng: 'vi',
+  returnEmptyString: true,
   interpolation: {
     escapeValue: false,
   },

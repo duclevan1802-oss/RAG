@@ -1,7 +1,9 @@
 # Thực hiện trích xuất, chia đoạn, tạo embedding và cập nhật chỉ mục của tài liệu.
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from bson import ObjectId
 from gridfs.errors import NoFile
@@ -80,7 +82,12 @@ def _discard_index(
 def _process_uploaded_document(
     document: DocumentResponse,
     content: bytes,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> DocumentResponse:
+    def report(payload: dict[str, Any]) -> None:
+        if on_progress is not None:
+            on_progress(payload)
+
     if not document.owner_id or not ObjectId.is_valid(document.owner_id):
         raise IngestionError("Thiếu thông tin chủ sở hữu tài liệu.")
 
@@ -94,9 +101,26 @@ def _process_uploaded_document(
     publishing = False
 
     try:
+        report({"stage": "chunking", "percent": 15})
         chunked = _chunk_uploaded_document(document, content)
-        embeddings = create_embeddings([chunk.text for chunk in chunked.chunks])
+        total_chunks = len(chunked.chunks)
+        report({"stage": "chunking", "percent": 25, "total": total_chunks})
+
+        def handle_embedding_progress(completed: int, total: int) -> None:
+            percent = 25 + int(60 * completed / max(total, 1))
+            report({
+                "stage": "embedding",
+                "percent": min(percent, 85),
+                "completed": completed,
+                "total": total,
+            })
+
+        embeddings = create_embeddings(
+            [chunk.text for chunk in chunked.chunks],
+            on_progress=handle_embedding_progress if on_progress is not None else None,
+        )
         storing_vectors = True
+        report({"stage": "indexing", "percent": 90, "total": total_chunks})
         count = save_document_chunks(
             document=chunked,
             embeddings=embeddings,
@@ -104,10 +128,11 @@ def _process_uploaded_document(
             index_version=index_version,
         )
         # Chỉ được chuyển sang chỉ mục mới sau khi số vector khớp số đoạn văn bản.
-        if count != len(chunked.chunks):
+        if count != total_chunks:
             raise IngestionError("ChromaDB chưa lưu đủ các đoạn của chỉ mục mới.")
         publishing = True
         ready = publish_document_index(document, chunked, index_version)
+        report({"stage": "ready", "percent": 100, "total": total_chunks})
     except Exception as error:
         logger.exception("Document processing failed: %s", document.id)
         if publishing and not isinstance(error, DocumentBusyError):
@@ -149,6 +174,7 @@ def _process_uploaded_document(
 def process_uploaded_document(
     document: DocumentResponse,
     content: bytes,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> DocumentResponse:
     if not document.owner_id or not ObjectId.is_valid(document.owner_id):
         raise IngestionError("Thiếu thông tin chủ sở hữu tài liệu.")
@@ -165,6 +191,7 @@ def process_uploaded_document(
         return _process_uploaded_document(
             document=current,
             content=content,
+            on_progress=on_progress,
         )
 
 

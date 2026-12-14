@@ -11,7 +11,7 @@ from groq import APIError, APITimeoutError, RateLimitError
 from pymongo.errors import PyMongoError
 from starlette.concurrency import run_in_threadpool
 
-from app.api.routes.auth import CurrentOwnerId
+from app.api.dependencies import CurrentOwnerId
 from app.core.errors import ApiError
 from app.repositories.conversations import add_message, create_conversation, list_recent_messages_for_llm
 from app.schemas.chat import (

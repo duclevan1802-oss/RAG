@@ -9,14 +9,14 @@ import Icon from '../Icon';
 import BrandLogo from '../BrandLogo';
 
 interface Props {
-  page: 'chat' | 'documents';
+  page: 'chat' | 'documents' | 'admin';
   health: 'checking' | 'online' | 'offline';
   theme: 'light' | 'dark';
   user: UserProfile | null;
   loggingOut?: boolean;
   conversations: Conversation[];
   activeId: string | null;
-  onNavigate: (page: 'chat' | 'documents') => void;
+  onNavigate: (page: 'chat' | 'documents' | 'admin') => void;
   onSelect: (id: string | null) => void;
   onNew: () => void;
   onDelete: (id: string | null) => void;
@@ -41,9 +41,20 @@ function SidebarContent({
   conversations, activeId, onNavigate, onSelect, onNew, onDelete, onToggleTheme, onLogout, onClose,
 }: Props & { onClose?: () => void }) {
   const { t, i18n } = useTranslation();
+  const profileDialogRef = useRef<HTMLDialogElement>(null);
 
   function handleToggleLanguage() {
     setAppLanguage(i18n.language === 'en' ? 'vi' : 'en');
+  }
+
+  function formatDate(iso: string) {
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) return iso;
+    return parsed.toLocaleDateString(i18n.language === 'en' ? 'en-US' : 'vi-VN', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
   }
 
   return (
@@ -81,6 +92,16 @@ function SidebarContent({
         >
           <Icon name="folder" size={19} /> {t('sidebar.documents')}
         </button>
+        {user?.role === 'admin' && (
+          <button
+            type="button"
+            className={'nav-item' + (page === 'admin' ? ' active' : '')}
+            aria-current={page === 'admin' ? 'page' : undefined}
+            onClick={() => onNavigate('admin')}
+          >
+            <Icon name="person" size={19} /> {t('sidebar.admin')}
+          </button>
+        )}
       </nav>
 
       <section className="history-section" aria-labelledby="history-label">
@@ -88,6 +109,9 @@ function SidebarContent({
         <div className="history">
           {conversations.map(conversation => {
             const selected = page === 'chat' && activeId === conversation.id;
+            const displayTitle = conversation.id === null
+              ? t('conversations.defaultTitle')
+              : conversation.title;
             return (
               <div
                 key={conversation.id ?? 'unsaved-draft'}
@@ -97,16 +121,16 @@ function SidebarContent({
                   type="button"
                   className="history-entry"
                   aria-current={selected ? 'true' : undefined}
-                  title={conversation.title}
+                  title={displayTitle}
                   onClick={() => onSelect(conversation.id)}
                 >
                   <Icon name="chat" size={16} />
-                  <span>{conversation.title}</span>
+                  <span>{displayTitle}</span>
                 </button>
                 <button
                   className="icon-button history-delete"
                   type="button"
-                  aria-label={t('sidebar.deleteItem', { title: conversation.title })}
+                  aria-label={t('sidebar.deleteItem', { title: displayTitle })}
                   onClick={() => onDelete(conversation.id)}
                 >
                   <Icon name="trash" size={16} />
@@ -120,15 +144,21 @@ function SidebarContent({
       <div className="sidebar-footer">
         {user && (
           <div className="sidebar-user">
-            <div className="sidebar-user-info">
+            <button
+              type="button"
+              className="sidebar-user-info"
+              aria-label={t('sidebar.viewProfile')}
+              title={t('sidebar.viewProfile')}
+              onClick={() => profileDialogRef.current?.showModal()}
+            >
               <span className="sidebar-user-avatar" aria-hidden="true">
                 <Icon name="person" size={17} />
               </span>
               <div className="sidebar-user-meta">
                 <strong title={user.full_name}>{user.full_name}</strong>
-                <span title={user.email}>@{user.username}</span>
+                <span title={user.email}>{user.email}</span>
               </div>
-            </div>
+            </button>
             <button
               type="button"
               className="icon-button logout-button"
@@ -167,6 +197,80 @@ function SidebarContent({
           </div>
         </div>
       </div>
+
+      {user && (
+        <dialog
+          ref={profileDialogRef}
+          className="modal profile-modal"
+          aria-labelledby="profile-modal-title"
+          onClick={event => {
+            if (event.target === event.currentTarget) {
+              profileDialogRef.current?.close();
+            }
+          }}
+        >
+          <div className="modal-heading">
+            <span className="sidebar-user-avatar" aria-hidden="true">
+              <Icon name="person" size={19} />
+            </span>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t('sidebar.profile.close')}
+              onClick={() => profileDialogRef.current?.close()}
+            >
+              <Icon name="close" size={20} />
+            </button>
+          </div>
+          <h2 id="profile-modal-title">{t('sidebar.profile.title')}</h2>
+          <dl className="profile-details">
+            <div className="profile-row">
+              <dt>{t('sidebar.profile.fullName')}</dt>
+              <dd>{user.full_name}</dd>
+            </div>
+            <div className="profile-row">
+              <dt>{t('sidebar.profile.email')}</dt>
+              <dd>{user.email}</dd>
+            </div>
+            <div className="profile-row">
+              <dt>{t('sidebar.profile.role')}</dt>
+              <dd>{user.role === 'admin' ? t('sidebar.profile.roleAdmin') : t('sidebar.profile.roleUser')}</dd>
+            </div>
+            <div className="profile-row">
+              <dt>{t('sidebar.profile.status')}</dt>
+              <dd>{user.is_active ? t('sidebar.profile.active') : t('sidebar.profile.inactive')}</dd>
+            </div>
+            <div className="profile-row">
+              <dt>{t('sidebar.profile.verification')}</dt>
+              <dd>{user.is_verified ? t('sidebar.profile.verified') : t('sidebar.profile.unverified')}</dd>
+            </div>
+            <div className="profile-row">
+              <dt>{t('sidebar.profile.createdAt')}</dt>
+              <dd>{formatDate(user.created_at)}</dd>
+            </div>
+          </dl>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={loggingOut}
+              onClick={() => {
+                profileDialogRef.current?.close();
+                onLogout();
+              }}
+            >
+              {t('sidebar.logout')}
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => profileDialogRef.current?.close()}
+            >
+              {t('sidebar.profile.close')}
+            </button>
+          </div>
+        </dialog>
+      )}
     </>
   );
 }

@@ -16,7 +16,6 @@ export type AuthFieldErrors = Record<string, string>;
 export interface UserProfile {
   id: string;
   full_name: string;
-  username: string;
   email: string;
   role: 'user' | 'admin';
   is_active: boolean;
@@ -36,11 +35,11 @@ export class ApiValidationError extends Error {
   }
 }
 
-let refreshInFlight: Promise<string | null> | null = null;
-let authTokenChangeHandler: ((token: string | null) => void) | null = null;
+let refreshInFlight: Promise<boolean> | null = null;
+let authExpiredHandler: (() => void) | null = null;
 
-export function setAuthTokenChangeHandler(handler: ((token: string | null) => void) | null) {
-  authTokenChangeHandler = handler;
+export function setAuthExpiredHandler(handler: (() => void) | null) {
+  authExpiredHandler = handler;
 }
 
 function cleanValidationMessage(message: string): string {
@@ -105,36 +104,52 @@ async function readErrorMessage(response: Response, fallbackMessage: string): Pr
   return detail || fallbackMessage;
 }
 
-async function fetchConversationApi(path: string, accessToken: string, options: RequestInit = {}) {
-  const buildHeaders = (token: string) => {
-    const headers = new Headers(options.headers);
-    headers.set('Authorization', `Bearer ${token}`);
-    return headers;
-  };
+async function refreshSession(): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight;
 
+  refreshInFlight = (async () => {
+    const response = await fetch(`${API_BASE_URL}/api/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+
+    if (response.status === 401) return false;
+
+    if (!response.ok && response.status !== 204) {
+      throw new Error(await readErrorMessage(response, String(i18n.t('auth.checkSessionError'))));
+    }
+
+    return true;
+  })().finally(() => {
+    refreshInFlight = null;
+  });
+
+  return refreshInFlight;
+}
+
+async function fetchProtectedApi(path: string, options: RequestInit = {}) {
   let response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
-    headers: buildHeaders(accessToken),
+    credentials: 'include',
   });
 
   if (response.status !== 401 || options.signal?.aborted) {
     return response;
   }
 
-  const refreshedToken = await restoreSession().catch(() => null);
-  if (!refreshedToken) {
-    authTokenChangeHandler?.(null);
+  const refreshed = await refreshSession().catch(() => false);
+  if (!refreshed) {
+    authExpiredHandler?.();
     throw new Error(String(i18n.t('errors.AUTH_SESSION_EXPIRED')));
   }
 
-  authTokenChangeHandler?.(refreshedToken);
   response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
-    headers: buildHeaders(refreshedToken),
+    credentials: 'include',
   });
 
   if (response.status === 401) {
-    authTokenChangeHandler?.(null);
+    authExpiredHandler?.();
     throw new Error(String(i18n.t('errors.AUTH_SESSION_EXPIRED')));
   }
 
@@ -155,8 +170,8 @@ interface DocumentFromApi {
   error: string | null;
 }
 
-export async function getDocuments(accessToken: string): Promise<Document[]> {
-  const response = await fetchConversationApi('/api/documents', accessToken);
+export async function getDocuments(): Promise<Document[]> {
+  const response = await fetchProtectedApi('/api/documents');
 
   if (!response.ok) {
     throw new Error(await readErrorMessage(response, String(i18n.t('documents.loadFailed'))));
@@ -173,15 +188,29 @@ export async function getDocuments(accessToken: string): Promise<Document[]> {
   }));
 }
 
-export async function uploadDocument(
-  accessToken: string,
+
+export type DocumentUploadStage = 'uploading' | 'chunking' | 'embedding' | 'indexing' | 'ready';
+
+export interface DocumentUploadProgressEvent {
+  stage: DocumentUploadStage;
+  percent: number;
+  completed?: number;
+  total?: number;
+}
+
+type DocumentStreamEvent =
+  | ({ type: 'progress' } & DocumentUploadProgressEvent)
+  | { type: 'done'; document: DocumentFromApi }
+  | { type: 'error'; code?: string; detail?: string };
+
+export async function uploadDocumentStream(
   file: File,
+  onProgress: (event: DocumentUploadProgressEvent) => void,
 ): Promise<Document> {
-  // Gửi file dưới dạng multipart. Trình duyệt tự đặt Content-Type kèm boundary.
   const formData = new FormData();
   formData.append('file', file);
 
-  const response = await fetchConversationApi('/api/documents', accessToken, {
+  const response = await fetchProtectedApi('/api/documents/stream', {
     method: 'POST',
     body: formData,
   });
@@ -192,24 +221,68 @@ export async function uploadDocument(
     );
   }
 
-  const data: DocumentFromApi = await response.json();
+  if (!response.body) {
+    throw new Error(String(i18n.t('chat.message.streamEmpty')));
+  }
 
-  return {
-    id: data.id,
-    filename: data.filename,
-    size: data.size,
-    status: data.status,
-    error: data.error ?? undefined,
-  };
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let uploaded: Document | null = null;
+
+  function handleLine(line: string) {
+    if (!line.trim()) return;
+    const event = JSON.parse(line) as DocumentStreamEvent;
+    if (event.type === 'progress') {
+      onProgress({
+        stage: event.stage,
+        percent: event.percent,
+        completed: event.completed,
+        total: event.total,
+      });
+    } else if (event.type === 'done') {
+      const data = event.document;
+      uploaded = {
+        id: data.id,
+        filename: data.filename,
+        size: data.size,
+        status: data.status,
+        error: data.error ?? undefined,
+      };
+    } else if (event.type === 'error') {
+      throw new Error(
+        resolveErrorMessage(
+          { code: event.code, detail: event.detail },
+          String(i18n.t('documents.uploadFileFailed', { name: file.name })),
+        ),
+      );
+    }
+  }
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      lines.forEach(handleLine);
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) handleLine(buffer);
+    if (!uploaded) {
+      throw new Error(String(i18n.t('documents.uploadFileFailed', { name: file.name })));
+    }
+    return uploaded;
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
 }
 
-export async function deleteDocument(
-  accessToken: string,
-  fileId: string,
-): Promise<void> {
-  const response = await fetchConversationApi(
+export async function deleteDocument(fileId: string): Promise<void> {
+  const response = await fetchProtectedApi(
     `/api/documents/${encodeURIComponent(fileId)}`,
-    accessToken,
     {
       method: 'DELETE',
     },
@@ -221,13 +294,12 @@ export async function deleteDocument(
 }
 
 export async function streamRagQuestion(
-  accessToken: string,
   question: string,
   conversationId: string | null,
   onEvent: (event: RagStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetchConversationApi('/api/chat/rag/stream', accessToken, {
+  const response = await fetchProtectedApi('/api/chat/rag/stream', {
     method: 'POST',
     signal,
     headers: { 'Content-Type': 'application/json' },
@@ -271,8 +343,8 @@ export async function streamRagQuestion(
     reader.releaseLock();
   }
 }
-export async function getConversations(accessToken: string): Promise<ConversationFromApi[]> {
-  const response = await fetchConversationApi('/api/conversations', accessToken);
+export async function getConversations(): Promise<ConversationFromApi[]> {
+  const response = await fetchProtectedApi('/api/conversations');
 
   if (!response.ok) {
     throw new Error(await readErrorMessage(response, String(i18n.t('conversations.loadHistoryFailed'))));
@@ -282,13 +354,12 @@ export async function getConversations(accessToken: string): Promise<Conversatio
 }
 
 export async function getConversationMessagePage(
-  accessToken: string,
   conversationId: string,
   beforeId?: string,
 ): Promise<MessagePageFromApi> {
   const path = `/api/conversations/${encodeURIComponent(conversationId)}/messages/page`;
   const query = beforeId ? `?${new URLSearchParams({ before_id: beforeId })}` : '';
-  const response = await fetchConversationApi(path + query, accessToken);
+  const response = await fetchProtectedApi(path + query);
 
   if (!response.ok) {
     throw new Error(await readErrorMessage(response, String(i18n.t('conversations.loadMessagesFailed'))));
@@ -297,13 +368,9 @@ export async function getConversationMessagePage(
   return response.json();
 }
 
-export async function deleteConversation(
-  accessToken: string,
-  conversationId: string,
-): Promise<void> {
-  const response = await fetchConversationApi(
+export async function deleteConversation(conversationId: string): Promise<void> {
+  const response = await fetchProtectedApi(
     `/api/conversations/${encodeURIComponent(conversationId)}`,
-    accessToken,
     {
       method: 'DELETE',
     },
@@ -314,21 +381,16 @@ export async function deleteConversation(
   }
 }
 
-type LoginResponse = {
-  access_token: string;
-  token_type: 'bearer';
-};
-
 export async function loginUser(
-  usernameOrEmail: string,
+  email: string,
   password: string,
-): Promise<LoginResponse> {
+): Promise<UserProfile> {
   const response = await fetch(`${API_BASE_URL}/api/login`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      username_or_email: usernameOrEmail,
+      email,
       password,
     }),
   });
@@ -351,7 +413,6 @@ export async function loginUser(
 
 type RegisterRequest = {
   full_name: string;
-  username: string;
   email: string;
   password: string;
   confirm_password: string;
@@ -387,35 +448,23 @@ export async function registerUser(data: RegisterRequest): Promise<void> {
   throw new Error(String(i18n.t('auth.registerFailed')));
 }
 
-export async function restoreSession(): Promise<string | null> {
-  if (refreshInFlight) return refreshInFlight;
-
-  refreshInFlight = (async () => {
-    const response = await fetch(`${API_BASE_URL}/api/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-    });
-
-    if (response.status === 401) return null;
-
-    if (!response.ok) {
-      throw new Error(await readErrorMessage(response, String(i18n.t('auth.checkSessionError'))));
-    }
-
-    const result: LoginResponse = await response.json();
-    return result.access_token;
-  })().finally(() => {
-    refreshInFlight = null;
+export async function restoreSession(): Promise<UserProfile | null> {
+  let response = await fetch(`${API_BASE_URL}/api/me`, {
+    credentials: 'include',
   });
 
-  return refreshInFlight;
-}
+  if (response.status === 401) {
+    const refreshed = await refreshSession();
+    if (!refreshed) return null;
 
-export async function getCurrentUser(accessToken: string): Promise<UserProfile> {
-  const response = await fetchConversationApi('/api/me', accessToken);
+    response = await fetch(`${API_BASE_URL}/api/me`, {
+      credentials: 'include',
+    });
+    if (response.status === 401) return null;
+  }
 
   if (!response.ok) {
-    throw new Error(await readErrorMessage(response, String(i18n.t('auth.loadProfileFailed'))));
+    throw new Error(await readErrorMessage(response, String(i18n.t('auth.checkSessionError'))));
   }
 
   return response.json();
@@ -430,4 +479,58 @@ export async function logoutUser(): Promise<void> {
   if (!response.ok && response.status !== 204) {
     throw new Error(await readErrorMessage(response, String(i18n.t('errors.AUTH_LOGOUT_FAILED'))));
   }
+}
+
+export interface AdminStats {
+  total_users: number;
+  active_users: number;
+  admin_users: number;
+  total_documents: number;
+  total_conversations: number;
+}
+
+export interface AdminUserList {
+  total: number;
+  users: UserProfile[];
+}
+
+export async function getAdminStats(): Promise<AdminStats> {
+  const response = await fetchProtectedApi('/api/admin/stats');
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, String(i18n.t('admin.loadFailed'))));
+  }
+  return response.json();
+}
+
+export async function getAdminUsers(search?: string): Promise<AdminUserList> {
+  const query = search?.trim() ? `?${new URLSearchParams({ search: search.trim(), limit: '50' })}` : '?limit=50';
+  const response = await fetchProtectedApi(`/api/admin/users${query}`);
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, String(i18n.t('admin.loadFailed'))));
+  }
+  return response.json();
+}
+
+export async function updateAdminUserStatus(userId: string, isActive: boolean): Promise<UserProfile> {
+  const response = await fetchProtectedApi(`/api/admin/users/${encodeURIComponent(userId)}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ is_active: isActive }),
+  });
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, String(i18n.t('admin.updateFailed'))));
+  }
+  return response.json();
+}
+
+export async function updateAdminUserRole(userId: string, role: 'user' | 'admin'): Promise<UserProfile> {
+  const response = await fetchProtectedApi(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role }),
+  });
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, String(i18n.t('admin.updateFailed'))));
+  }
+  return response.json();
 }

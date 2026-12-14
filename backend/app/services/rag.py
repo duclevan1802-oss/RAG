@@ -58,8 +58,7 @@ def build_rag_prompt(
     )
 
     return f"""
-    Bạn là trợ lý AI trả lời câu hỏi của người
-    dùng bằng tiếng Việt.
+    Bạn là trợ lý AI đa ngôn ngữ. Luôn trả lời cùng ngôn ngữ với câu hỏi của người dùng, ngay cả khi tài liệu tham khảo được viết bằng ngôn ngữ khác (trừ khi người dùng yêu cầu trả lời bằng ngôn ngữ cụ thể khác).
 
     NHIỆM VỤ:
 
@@ -87,11 +86,11 @@ def build_rag_prompt(
 
     QUY TẮC TRÍCH DẪN:
 
-    - Mỗi câu lấy thông tin từ tài liệu phải gắn [Nguồn N]
+    - Mỗi câu lấy thông tin từ tài liệu phải gắn [Nguồn N] (khi trả lời tiếng Việt) hoặc [Source N] (khi trả lời tiếng Anh/ngôn ngữ khác)
       ngay sau thông tin đó, kể cả câu trả lời chỉ có một câu.
     - Dùng đúng số của đoạn cung cấp thông tin. Ví dụ định dạng
-      cho đoạn số 1 là “Thông tin trích từ tài liệu [Nguồn 1].”
-    - Giữ đúng dạng [Nguồn N]. Ghi tên tệp hoặc số trang ở ngoài
+      cho đoạn số 1 là “Thông tin trích từ tài liệu [Nguồn 1].” hoặc “Excerpted from the document [Source 1].”
+    - Giữ đúng dạng [Nguồn N] hoặc [Source N]. Ghi tên tệp hoặc số trang ở ngoài
       dấu ngoặc nếu cần. Chỉ dùng số có trong các đoạn tài liệu.
     - Trình bày phần bổ sung từ kiến thức chung trong câu riêng
       và chỉ gắn nguồn cho thông tin có trong tài liệu.

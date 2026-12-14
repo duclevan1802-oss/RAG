@@ -13,23 +13,18 @@ interface Props {
   onDraftChange: (draft: string) => void;
   onLoadOlder: (beforeId: string, beforePrepend: () => void) => Promise<void>;
   onSend: (content: string, attachments: Attachment[]) => void;
+  onUploadFiles: (files: File[]) => void;
+  uploading: boolean;
   canStop: boolean;
   onStop: () => void;
 }
-
-const suggestionKeys = [
-  { icon: 'file', key: 'summarize' },
-  { icon: 'search', key: 'search' },
-  { icon: 'spark', key: 'explain' },
-  { icon: 'layers', key: 'compare' },
-] as const;
 
 function isAtChatEnd(viewport: HTMLDivElement) {
   return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 4;
 }
 
 export default function ChatPage({
-  conversation, onDraftChange, onLoadOlder, onSend, canStop, onStop,
+  conversation, onDraftChange, onLoadOlder, onSend, onUploadFiles, uploading, canStop, onStop,
 }: Props) {
   const { t } = useTranslation();
   const draft = conversation.draft ?? '';
@@ -104,10 +99,18 @@ export default function ChatPage({
     onSend(content, attachments);
   }
 
-  function fillSuggestion(prompt: string) {
-    onDraftChange(prompt);
-    inputRef.current?.focus();
-  }
+  const composer = (
+    <ChatComposer
+      value={draft}
+      inputRef={inputRef}
+      onChange={onDraftChange}
+      onSend={send}
+      onUploadFiles={onUploadFiles}
+      uploading={uploading}
+      canStop={canStop}
+      onStop={onStop}
+    />
+  );
 
   return (
     <section className="chat-page" aria-label={t('chat.ariaLabel')}>
@@ -122,86 +125,64 @@ export default function ChatPage({
         </span>
       </header>
 
-      <div
-        ref={scrollRef}
-        className={'chat-scroll' + (hasMessages ? '' : ' is-empty')}
-        role={hasMessages ? 'region' : undefined}
-        aria-label={hasMessages ? t('chat.messagesRegion') : undefined}
-        tabIndex={hasMessages ? 0 : undefined}
-        onScroll={hasMessages ? event => {
-          const atEnd = isAtChatEnd(event.currentTarget);
-          followLatest.current = atEnd;
-          setShowJumpToLatest(!atEnd);
-        } : undefined}
-      >
-        {olderCursor && (
-          <div className="older-messages">
-            <button className="secondary" type="button" onClick={loadOlder} disabled={loadingOlder}>
-              {loadingOlder ? t('chat.loadingOlder') : t('chat.loadOlder')}
-            </button>
-          </div>
-        )}
-        {hasMessages ? <MessageList ref={listRef} messages={conversation.messages} /> : (
-          <div className="welcome">
-            <div className="welcome-lead">
-              <div className="welcome-copy">
-                <h2>
-                  {t('chat.welcomeStart')}
-                  <span>{t('chat.welcomeHighlight')}</span>
-                  {t('chat.welcomeEnd')}
-                </h2>
-                <p>{t('chat.welcomeSubtitle')}</p>
-              </div>
-              <div className="welcome-visual" aria-hidden="true">
-                <span className="welcome-node welcome-node-file"><Icon name="file" size={25} /></span>
-                <span className="welcome-mark"><BrandLogo size={40} /></span>
-                <span className="welcome-node welcome-node-chat"><Icon name="chat" size={22} /></span>
-              </div>
-            </div>
-            <div className="suggestions" role="group" aria-label={t('chat.suggestionsGroup')}>
-              {suggestionKeys.map(suggestion => (
-                <button
-                  key={suggestion.key}
-                  type="button"
-                  onClick={() => fillSuggestion(t(`chat.suggestions.${suggestion.key}Prompt`))}
-                >
-                  <span className="suggestion-icon"><Icon name={suggestion.icon} size={20} /></span>
-                  <span>
-                    <strong>{t(`chat.suggestions.${suggestion.key}Title`)}</strong>
-                    <small>{t(`chat.suggestions.${suggestion.key}Detail`)}</small>
-                  </span>
-                  <span className="suggestion-arrow"><Icon name="chevron" size={16} /></span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+      <div className="chat-watermark" aria-hidden="true">
+        <BrandLogo size={360} />
       </div>
 
-      <div className="chat-bottom">
-        {hasMessages && showJumpToLatest && (
-          <button
-            className="icon-button chat-jump"
-            type="button"
-            aria-label={t('chat.jumpToLatest')}
-            title={t('chat.jumpToLatest')}
-            onClick={() => {
-              jumpToLatest();
-              scrollRef.current?.focus({ preventScroll: true });
+      {hasMessages ? (
+        <>
+          <div
+            ref={scrollRef}
+            className="chat-scroll"
+            role="region"
+            aria-label={t('chat.messagesRegion')}
+            tabIndex={0}
+            onScroll={event => {
+              const atEnd = isAtChatEnd(event.currentTarget);
+              followLatest.current = atEnd;
+              setShowJumpToLatest(!atEnd);
             }}
           >
-            <Icon name="arrow" size={18} />
-          </button>
-        )}
-        <ChatComposer
-          value={draft}
-          inputRef={inputRef}
-          onChange={onDraftChange}
-          onSend={send}
-          canStop={canStop}
-          onStop={onStop}
-        />
-      </div>
+            {olderCursor && (
+              <div className="older-messages">
+                <button className="secondary" type="button" onClick={loadOlder} disabled={loadingOlder}>
+                  {loadingOlder ? t('chat.loadingOlder') : t('chat.loadOlder')}
+                </button>
+              </div>
+            )}
+            <MessageList ref={listRef} messages={conversation.messages} />
+          </div>
+
+          <div className="chat-bottom">
+            {showJumpToLatest && (
+              <button
+                className="icon-button chat-jump"
+                type="button"
+                aria-label={t('chat.jumpToLatest')}
+                title={t('chat.jumpToLatest')}
+                onClick={() => {
+                  jumpToLatest();
+                  scrollRef.current?.focus({ preventScroll: true });
+                }}
+              >
+                <Icon name="arrow" size={18} />
+              </button>
+            )}
+            {composer}
+          </div>
+        </>
+      ) : (
+        <div className="chat-empty-stage">
+          <div className="welcome-center">
+            <h2 className="welcome-heading">
+              {t('chat.welcomeStart')}
+              <span>{t('chat.welcomeHighlight')}</span>
+              {t('chat.welcomeEnd')}
+            </h2>
+            {composer}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

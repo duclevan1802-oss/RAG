@@ -1,11 +1,12 @@
 # Dùng cùng model Sentence Transformers để tạo vector cho tài liệu và câu hỏi.
 
+from collections.abc import Callable
 from functools import lru_cache
 
 from sentence_transformers import SentenceTransformer
 
 from app.core.config import settings
-from app.core.constants import EMBEDDING_MAX_SEQ_LENGTH
+from app.core.constants import BATCH_SIZE, EMBEDDING_MAX_SEQ_LENGTH
 
 
 @lru_cache(maxsize=1)
@@ -16,17 +17,35 @@ def get_embedding_model() -> SentenceTransformer:
     return model
 
 
-def create_embeddings(texts: list[str]) -> list[list[float]]:
+def create_embeddings(
+    texts: list[str],
+    on_progress: Callable[[int, int], None] | None = None,
+) -> list[list[float]]:
     if not texts:
         return []
 
     model = get_embedding_model()
+    total = len(texts)
 
-    vectors = model.encode(
-        texts,
-        batch_size=8,
-        normalize_embeddings=True,
-        show_progress_bar=False,
-    )
+    if on_progress is None:
+        vectors = model.encode(
+            texts,
+            batch_size=BATCH_SIZE,
+            normalize_embeddings=True,
+            show_progress_bar=False,
+        )
+        return vectors.tolist()
 
-    return vectors.tolist()
+    all_vectors: list[list[float]] = []
+    for start in range(0, total, BATCH_SIZE):
+        batch = texts[start:start + BATCH_SIZE]
+        vectors = model.encode(
+            batch,
+            batch_size=BATCH_SIZE,
+            normalize_embeddings=True,
+            show_progress_bar=False,
+        )
+        all_vectors.extend(vectors.tolist())
+        on_progress(min(start + len(batch), total), total)
+
+    return all_vectors

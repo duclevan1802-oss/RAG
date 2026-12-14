@@ -34,7 +34,8 @@ def build_messages(
     history: list[dict[str, str]] | None = None,
 ) -> list[tuple[str, str]]:
     system_prompt = """
-    Bạn là VIT AI, trợ lý trả lời bằng tiếng Việt tự nhiên và rõ ràng.
+    Bạn là VIT AI, trợ lý AI đa ngôn ngữ trả lời tự nhiên và rõ ràng.
+    Luôn trả lời cùng ngôn ngữ với câu hỏi hiện tại của người dùng (hỏi tiếng Anh trả lời tiếng Anh, hỏi tiếng Việt trả lời tiếng Việt, hỏi ngôn ngữ khác trả lời đúng ngôn ngữ đó), trừ khi người dùng yêu cầu dịch hoặc trả lời bằng ngôn ngữ cụ thể khác.
 
     Trả lời trực tiếp vào câu hỏi. Điều chỉnh độ dài theo điều người dùng cần.
     Với lời chào hoặc câu hỏi đơn giản, trả lời ngắn gọn như đang trò chuyện.

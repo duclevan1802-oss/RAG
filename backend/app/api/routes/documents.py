@@ -1,15 +1,19 @@
 # Đầu vào HTTP cho việc tải file, đọc nội dung, lập chỉ mục lại và xóa file.
 
+import asyncio
+import json
+from collections.abc import AsyncIterator
 from mimetypes import guess_type
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from bson import ObjectId
 from fastapi import APIRouter, File, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from gridfs.errors import NoFile
 from pymongo.errors import PyMongoError
-from app.api.routes.auth import CurrentOwnerId
+from app.api.dependencies import CurrentOwnerId
 from app.core.constants import ALLOWED_EXTENSIONS, MAX_FILE_SIZE
 from app.core.errors import ApiError
 from app.schemas.document import DocumentDeleteResponse, DocumentRename, DocumentResponse
@@ -101,6 +105,83 @@ def upload_document(
 
     finally:
         file.file.close()
+
+
+@router.post("/stream")
+async def upload_document_stream(
+    owner_id: CurrentOwnerId,
+    file: UploadFile = File(...),
+) -> StreamingResponse:
+    try:
+        filename = Path(file.filename or "").name
+        extension = Path(filename).suffix.lower()
+
+        if extension not in ALLOWED_EXTENSIONS:
+            raise ApiError(
+                415,
+                "DOC_UNSUPPORTED_TYPE",
+                "Chỉ nhận PDF, DOCX, PNG và JPG.",
+            )
+
+        content = file.file.read(MAX_FILE_SIZE + 1)
+
+        if not content:
+            raise ApiError(400, "DOC_EMPTY_FILE", "File đang trống.")
+
+        if len(content) > MAX_FILE_SIZE:
+            max_mb = MAX_FILE_SIZE // (1024 * 1024)
+            raise ApiError(
+                413,
+                "DOC_FILE_TOO_LARGE",
+                f"File vượt quá {max_mb} MB.",
+                params={"max_mb": max_mb},
+            )
+    finally:
+        file.file.close()
+
+    async def generate() -> AsyncIterator[str]:
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+        def push(event: dict[str, Any] | None) -> None:
+            loop.call_soon_threadsafe(queue.put_nowait, event)
+
+        def run_pipeline() -> None:
+            try:
+                push({"type": "progress", "stage": "uploading", "percent": 10})
+                document = upload_to_atlas(filename, content, owner_id)
+                processed = process_uploaded_document(
+                    document=document,
+                    content=content,
+                    on_progress=lambda payload: push({"type": "progress", **payload}),
+                )
+                push({"type": "done", "document": processed.model_dump(mode="json")})
+            except DocumentBusyError as error:
+                push({"type": "error", "code": "DOC_BUSY", "detail": str(error)})
+            except NoFile:
+                push({"type": "error", "code": "DOC_NOT_FOUND", "detail": "File không còn tồn tại."})
+            except PyMongoError:
+                push({"type": "error", "code": "DOC_UPLOAD_FAILED", "detail": "Không lưu được dữ liệu lên Atlas."})
+            except Exception:
+                push({"type": "error", "code": "DOC_OPERATION_FAILED", "detail": "Không xử lý được tài liệu."})
+            finally:
+                push(None)
+
+        worker = asyncio.create_task(asyncio.to_thread(run_pipeline))
+        try:
+            while True:
+                event = await queue.get()
+                if event is None:
+                    break
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+        finally:
+            await worker
+
+    return StreamingResponse(
+        generate(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("", response_model=list[DocumentResponse])

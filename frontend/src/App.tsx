@@ -7,6 +7,7 @@ import i18n, { translateApiError } from './i18n';
 import Sidebar from './components/layout/Sidebar';
 import ChatPage from './pages/ChatPage';
 import DocumentLibraryPage from './pages/DocumentLibraryPage';
+import AdminPage from './pages/AdminPage';
 import Icon from './components/Icon';
 import BrandLogo from './components/BrandLogo';
 import type { DocumentListState } from './types/document';
@@ -17,21 +18,21 @@ import {
   deleteDocument,
   getConversationMessagePage,
   getConversations,
-  getCurrentUser,
   getDocuments,
   logoutUser,
   restoreSession,
-  setAuthTokenChangeHandler,
+  setAuthExpiredHandler,
   streamRagQuestion,
-  uploadDocument,
+  uploadDocumentStream,
+  type DocumentUploadStage,
   type UserProfile,
 } from './services/api';
 import LoginPage from './pages/LoginPage';
 
-function requestWorkspaceOverview(accessToken: string) {
+function requestWorkspaceOverview() {
   return {
     health: checkHealth(AbortSignal.timeout(5000)),
-    conversations: getConversations(accessToken),
+    conversations: getConversations(),
   };
 }
 
@@ -65,12 +66,11 @@ function getInitialTheme(): 'light' | 'dark' {
 
 export default function App() {
   const { t } = useTranslation();
-  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [status, setStatus] = useState<'checking' | 'ready' | 'error'>('checking');
   const [loggingOut, setLoggingOut] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
-  const restoreRequest = useRef<Promise<string | null> | null>(null);
+  const restoreRequest = useRef<Promise<UserProfile | null> | null>(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -82,11 +82,10 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    setAuthTokenChangeHandler(token => {
-      setAccessToken(token);
-      if (token === null) setUser(null);
+    setAuthExpiredHandler(() => {
+      setUser(null);
     });
-    return () => setAuthTokenChangeHandler(null);
+    return () => setAuthExpiredHandler(null);
   }, []);
 
   useEffect(() => {
@@ -97,9 +96,9 @@ export default function App() {
     }
 
     restoreRequest.current
-      .then(token => {
+      .then(profile => {
         if (!active) return;
-        setAccessToken(token);
+        setUser(profile);
         setStatus('ready');
       })
       .catch(() => {
@@ -111,26 +110,6 @@ export default function App() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!accessToken) {
-      setUser(null);
-      return;
-    }
-
-    let cancelled = false;
-    void getCurrentUser(accessToken)
-      .then(profile => {
-        if (!cancelled) setUser(profile);
-      })
-      .catch(() => {
-        // Nếu hết phiên, fetchConversationApi đã tự chuyển về màn hình đăng nhập.
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [accessToken]);
-
   async function handleLogout() {
     if (loggingOut) return;
     setLoggingOut(true);
@@ -139,7 +118,6 @@ export default function App() {
     } catch {
       // Vẫn xóa phiên trên client để người dùng thoát ngay cả khi mạng gián đoạn.
     } finally {
-      setAccessToken(null);
       setUser(null);
       setLoggingOut(false);
     }
@@ -149,8 +127,8 @@ export default function App() {
     restoreRequest.current = restoreSession();
     setStatus('checking');
     restoreRequest.current
-      .then(token => {
-        setAccessToken(token);
+      .then(profile => {
+        setUser(profile);
         setStatus('ready');
       })
       .catch(() => setStatus('error'));
@@ -182,8 +160,8 @@ export default function App() {
     );
   }
 
-  if (accessToken === null) {
-    return <LoginPage onLogin={setAccessToken} />;
+  if (user === null) {
+    return <LoginPage onLogin={setUser} />;
   }
 
   function handleToggleTheme(event?: MouseEvent<HTMLButtonElement>) {
@@ -235,7 +213,7 @@ export default function App() {
 
   return (
     <Workspace
-      accessToken={accessToken}
+      key={user.id}
       user={user}
       loggingOut={loggingOut}
       theme={theme}
@@ -246,22 +224,20 @@ export default function App() {
 }
 
 function Workspace({
-  accessToken,
   user,
   loggingOut,
   theme,
   onToggleTheme,
   onLogout,
 }: {
-  accessToken: string;
-  user: UserProfile | null;
+  user: UserProfile;
   loggingOut: boolean;
   theme: 'light' | 'dark';
   onToggleTheme: (event?: MouseEvent<HTMLButtonElement>) => void;
   onLogout: () => void;
 }) {
   const { t } = useTranslation();
-  const [page, setPage] = useState<'chat' | 'documents'>('chat');
+  const [page, setPage] = useState<'chat' | 'documents' | 'admin'>('chat');
   const [conversations, setConversations] = useState<Conversation[]>(() => [freshConversation()]);
   const overviewRequestsRef = useRef<ReturnType<typeof requestWorkspaceOverview> | null>(null);
   const sendingRef = useRef(false);
@@ -279,6 +255,15 @@ function Workspace({
   const [documentsError, setDocumentsError] = useState('');
   const [historyError, setHistoryError] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    filename: string;
+    fileIndex: number;
+    totalFiles: number;
+    stage: DocumentUploadStage;
+    percent: number;
+    completed?: number;
+    total?: number;
+  } | null>(null);
   const [documentList, setDocumentList] = useState<DocumentListState | undefined>(undefined);
   const [health, setHealth] = useState<'checking' | 'online' | 'offline'>('checking');
   const active =
@@ -307,7 +292,7 @@ function Workspace({
   useEffect(() => {
     let cancelled = false;
     // Dùng lại các promise khởi động khi React StrictMode chạy lại effect trong lúc phát triển.
-    const requests = overviewRequestsRef.current ??= requestWorkspaceOverview(accessToken);
+    const requests = overviewRequestsRef.current ??= requestWorkspaceOverview();
 
     void requests.health.then(ok => {
       if (!cancelled) setHealth(ok ? 'online' : 'offline');
@@ -347,7 +332,7 @@ function Workspace({
     setDocumentList({ status: 'loading' });
 
     try {
-      const files = await getDocuments(accessToken);
+      const files = await getDocuments();
       setDocumentList({ status: 'loaded', files });
     } catch (error) {
       setDocumentList({ status: 'error' });
@@ -366,9 +351,25 @@ function Workspace({
     setDocumentsError('');
 
     try {
-      // Gửi lần lượt từng file để dễ theo dõi kết quả.
-      for (const file of files) {
-        const uploadedFile = await uploadDocument(accessToken, file);
+      // Gửi lần lượt từng file và cập nhật % tiến độ từng bước (lưu, chia chunk, embedding, lập chỉ mục).
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index];
+        setUploadProgress({
+          filename: file.name,
+          fileIndex: index + 1,
+          totalFiles: files.length,
+          stage: 'uploading',
+          percent: 5,
+        });
+
+        const uploadedFile = await uploadDocumentStream(file, progress => {
+          setUploadProgress({
+            filename: file.name,
+            fileIndex: index + 1,
+            totalFiles: files.length,
+            ...progress,
+          });
+        });
 
         setDocumentList(current => {
           if (current?.status !== 'loaded') return current;
@@ -383,6 +384,7 @@ function Workspace({
       );
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   }
 
@@ -394,7 +396,7 @@ function Workspace({
     setDocumentsError('');
 
     try {
-      await deleteDocument(accessToken, fileId);
+      await deleteDocument(fileId);
 
       setDocumentList(current => {
         if (current?.status !== 'loaded') return current;
@@ -428,10 +430,7 @@ async function handleDeleteConversation(
 
   try {
     if (conversationId !== null) {
-      await deleteConversation(
-        accessToken,
-        conversationId
-      );
+      await deleteConversation(conversationId);
     }
 
     const nextConversation =
@@ -509,7 +508,7 @@ async function loadConversationMessages(id: string | null, beforeId?: string, be
 
   try {
     // Lần đầu lấy trang mới nhất. Khi có beforeId, tải tin đứng trước và chèn lên đầu.
-    const messagePage = await getConversationMessagePage(accessToken, id, beforeId);
+    const messagePage = await getConversationMessagePage(id, beforeId);
     const messages = messagePage.messages.map(message => ({
       id: message.id,
       role: message.role,
@@ -568,8 +567,35 @@ async function send(
   setHistoryError('');
   const initialId = active.id;
   const submittedDraft = active.draft;
+  const tempUserId = `pending-${crypto.randomUUID()}`;
   const controller = new AbortController();
   streamControllerRef.current = controller;
+  setStreamConversationId(initialId ?? '__draft__');
+
+  // Optimistic UI: hiển thị ngay câu hỏi của người dùng và trạng thái đang trả lời (0ms).
+  setConversations(old => old.map(conversation => {
+    if (conversation.id !== initialId) return conversation;
+    return {
+      ...conversation,
+      draft: '',
+      messages: [
+        ...conversation.messages,
+        {
+          id: tempUserId,
+          role: 'user',
+          content,
+          attachments,
+        },
+        {
+          id: null,
+          role: 'assistant',
+          replyToMessageId: tempUserId,
+          content: '',
+          streaming: true,
+        },
+      ],
+    };
+  }));
 
   let started: Extract<RagStreamEvent, { type: 'started' }> | undefined;
   let answer = '';
@@ -577,6 +603,19 @@ async function send(
   let sources: Source[] = [];
   let streamProgress: string | undefined;
   let renderFrame: number | null = null;
+
+  function rollbackOptimistic() {
+    setConversations(old => old.map(conversation => {
+      if (conversation.id !== initialId) return conversation;
+      return {
+        ...conversation,
+        draft: conversation.draft ? conversation.draft : (submittedDraft ?? content),
+        messages: conversation.messages.filter(
+          message => message.id !== tempUserId && message.replyToMessageId !== tempUserId,
+        ),
+      };
+    }));
+  }
 
   function renderAssistant(streaming: boolean, assistantId?: string) {
     if (renderFrame !== null) {
@@ -609,6 +648,7 @@ async function send(
 
   function showStreamError(detail: string, assistantId?: string) {
     if (!started) {
+      rollbackOptimistic();
       setHistoryError(detail);
       return;
     }
@@ -617,7 +657,7 @@ async function send(
   }
 
   try {
-    await streamRagQuestion(accessToken, content, initialId, event => {
+    await streamRagQuestion(content, initialId, event => {
       switch (event.type) {
         case 'started':
           started = event;
@@ -630,22 +670,15 @@ async function send(
               ...conversation,
               id: event.conversation_id,
               title: event.title ?? conversation.title,
-              draft: conversation.draft === submittedDraft ? '' : conversation.draft,
-              messages: [
-                ...conversation.messages,
-                { id: event.user_message_id,
-                  role: 'user',
-                  content,
-                  attachments
-                },
-                {
-                  id: null,
-                  role: 'assistant',
-                  replyToMessageId: event.user_message_id,
-                  content: '',
-                  streaming: true,
-                },
-              ],
+              messages: conversation.messages.map(message => {
+                if (message.id === tempUserId) {
+                  return { ...message, id: event.user_message_id };
+                }
+                if (message.id === null && message.replyToMessageId === tempUserId) {
+                  return { ...message, replyToMessageId: event.user_message_id };
+                }
+                return message;
+              }),
             };
           }));
           if (initialId === null) {
@@ -688,10 +721,14 @@ async function send(
     }, controller.signal);
   } catch (error) {
     if (controller.signal.aborted) {
-      answer = answer.trim()
-        ? `${answer}\n\n${t('chat.message.stoppedSuffix')}`
-        : t('chat.message.stopped');
-      renderAssistant(false);
+      if (!started) {
+        rollbackOptimistic();
+      } else {
+        answer = answer.trim()
+          ? `${answer}\n\n${t('chat.message.stoppedSuffix')}`
+          : t('chat.message.stopped');
+        renderAssistant(false);
+      }
     } else {
       showStreamError(error instanceof Error ? error.message : t('chat.message.sendFailed'));
     }
@@ -723,7 +760,12 @@ const chatContent =
       onDraftChange={handleDraftChange}
       onLoadOlder={(beforeId, beforePrepend) => loadConversationMessages(active.id, beforeId, beforePrepend)}
       onSend={send}
-      canStop={active.id !== null && active.id === streamConversationId}
+      onUploadFiles={handleUpload}
+      uploading={uploading}
+      canStop={
+        (active.id === null && streamConversationId === '__draft__') ||
+        (active.id !== null && active.id === streamConversationId)
+      }
       onStop={stopGenerating}
     />
   );
@@ -770,13 +812,44 @@ const chatContent =
               </div>
             )}
             {uploading && (
-              <p className="working-notice" role="status">
-                <i className="status-spinner" />{t('documents.uploadingNotice')}
-              </p>
+              <div className="upload-progress-box" role="status" aria-live="polite">
+                <div className="upload-progress-head">
+                  <span className="upload-progress-label">
+                    <i className="status-spinner" />
+                    {uploadProgress ? (
+                      <>
+                        <strong>{uploadProgress.filename}</strong>
+                        {uploadProgress.totalFiles > 1 && ` (${uploadProgress.fileIndex}/${uploadProgress.totalFiles})`}
+                        {' · '}
+                        {uploadProgress.stage === 'embedding' && uploadProgress.completed != null && uploadProgress.total != null
+                          ? t('documents.progress.embeddingCount', { completed: uploadProgress.completed, total: uploadProgress.total })
+                          : uploadProgress.stage === 'chunking' && uploadProgress.total != null
+                            ? t('documents.progress.chunkingDone', { total: uploadProgress.total })
+                            : t(`documents.progress.${uploadProgress.stage}`)}
+                      </>
+                    ) : t('documents.uploadingNotice')}
+                  </span>
+                  <span className="upload-progress-percent">{uploadProgress?.percent ?? 0}%</span>
+                </div>
+                <div
+                  className="upload-progress-track"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={uploadProgress?.percent ?? 0}
+                >
+                  <div
+                    className="upload-progress-fill"
+                    style={{ width: `${uploadProgress?.percent ?? 0}%` }}
+                  />
+                </div>
+              </div>
             )}
           </div>
         )}
-        {page === 'chat' ? chatContent : (
+        {page === 'chat' ? chatContent : page === 'admin' && user.role === 'admin' ? (
+          <AdminPage currentUserId={user.id} />
+        ) : (
           <DocumentLibraryPage
             documentList={documentList}
             uploading={uploading}

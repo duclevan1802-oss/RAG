@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { Source } from '../../types/chat';
 import Icon from '../Icon';
 
-const citationPattern = /\[\s*ngu[ồo]n\s+(\d+)\b[^\[\]\r\n]*\]/giu;
+const citationPattern = /\[\s*(?:ngu[ồo]n|source)\s+(\d+)\b[^\[\]\r\n]*\]/giu;
 
 export default function SourcePanel({ sources, answer }: { sources: Source[]; answer: string }) {
   const { t } = useTranslation();

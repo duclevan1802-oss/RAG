@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pymongo import AsyncMongoClient
 from pymongo.errors import PyMongoError
 
+from app.api.routes.admin import router as admin_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.chat import router as chat_router
 from app.api.routes.conversations import router as conversations_router
@@ -66,6 +67,7 @@ app.include_router(chat_router)
 app.include_router(documents_router)
 app.include_router(conversations_router)
 app.include_router(auth_router)
+app.include_router(admin_router)
 # Endpoint nhẹ để xác nhận FastAPI phản hồi. Kết nối Atlas được kiểm tra ở /health/mongodb.
 @app.get("/health", response_model=HealthResponse)
 def health():

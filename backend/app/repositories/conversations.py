@@ -1,11 +1,12 @@
 # Lưu hội thoại và tin nhắn, phân trang lịch sử và chọn ngữ cảnh gửi cho model.
 
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 
 from pymongo.synchronous.client_session import ClientSession
 
 from app.core.config import settings
-from app.db.mongodb import create_mongo_client
+from app.db.mongodb import get_mongo_client
 from app.schemas.conversation import (
     ConversationCreate,
     ConversationResponse,
@@ -76,7 +77,7 @@ def create_conversation(
         "created_at": now,
     }
 
-    with create_mongo_client() as client:
+    with nullcontext(get_mongo_client()) as client:
         database = client[settings.mongodb_database]
 
         with client.start_session() as session:
@@ -112,7 +113,7 @@ def list_conversations(
     skip: int = 0,
     limit: int = 20,
 ) -> list[ConversationResponse]:
-    with create_mongo_client() as client:
+    with nullcontext(get_mongo_client()) as client:
         database = client[settings.mongodb_database]
         collection = database["conversations"]
 
@@ -196,7 +197,7 @@ def add_message(
         "created_at": now,
     }
 
-    with create_mongo_client() as client:
+    with nullcontext(get_mongo_client()) as client:
         database = client[settings.mongodb_database]
         conversations = database["conversations"]
         messages = database["messages"]
@@ -248,7 +249,7 @@ def list_messages(
 ) -> list[MessageResponse]:
     object_id = parse_conversation_id(conversation_id)
 
-    with create_mongo_client() as client:
+    with nullcontext(get_mongo_client()) as client:
         database = client[settings.mongodb_database]
 
         conversation = database["conversations"].find_one(
@@ -284,7 +285,7 @@ def list_message_page(
     object_id = parse_conversation_id(conversation_id)
     message_filter = conversation_message_filter(object_id)
 
-    with create_mongo_client() as client:
+    with nullcontext(get_mongo_client()) as client:
         database = client[settings.mongodb_database]
         if database["conversations"].find_one({"_id": object_id, "owner_id": owner_id}, {"_id": 1}) is None:
             raise LookupError("Không tìm thấy hội thoại.")
@@ -337,7 +338,7 @@ def list_recent_messages_for_llm(
         current_message_id
     )
 
-    with create_mongo_client() as client:
+    with nullcontext(get_mongo_client()) as client:
         database = client[
             settings.mongodb_database
         ]
@@ -424,7 +425,7 @@ def delete_conversation(
 ) -> ConversationDeleteResponse:
     object_id = parse_conversation_id(conversation_id)
 
-    with create_mongo_client() as client:
+    with nullcontext(get_mongo_client()) as client:
         database = client[settings.mongodb_database]
 
         with client.start_session() as session:

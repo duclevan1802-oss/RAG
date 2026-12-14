@@ -1,89 +1,81 @@
-from dataclasses import field
+from datetime import datetime
+from typing import Literal
 
-from app.core.constants import _constants
-from pydantic import BaseModel, EmailStr, Field, model_validator, field_validator, AfterValidator
-from datetime import datetime, timezone
-from typing import Literal, Annotated   
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+
+from app.core.constants import (
+    MAX_LENGTH,
+    MIN_LENGTH,
+    PASSWORD_MAX_LENGTH,
+    PASSWORD_MIN_LENGTH,
+)
+
+
+def _normalize_email(value: object) -> object:
+    if isinstance(value, str):
+        return value.strip().lower()
+    return value
+
 
 class UserBase(BaseModel):
-    full_name: str = Field(..., min_length=_constants["min_length"], max_length=_constants["max_length"])
-    username: str = Field(..., min_length=_constants["min_length"], max_length=_constants["max_length"])
-    email: EmailStr 
-    password: str = Field(..., min_length=_constants["password_min_length"], max_length=_constants["password_max_length"])
-    confirm_password: str = Field(..., min_length=_constants["password_min_length"], max_length=_constants["password_max_length"])
+    full_name: str = Field(..., min_length=MIN_LENGTH, max_length=MAX_LENGTH)
+    email: EmailStr
+    password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
+    confirm_password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
+
     @field_validator("full_name", mode="before")
     @classmethod
-    def normalize_full_name(cls, value: str) -> str:
-        if isinstance(value, str): 
+    def normalize_full_name(cls, value: object) -> object:
+        if isinstance(value, str):
             return " ".join(value.strip().split())
         return value
-    @field_validator("username", mode="before")
-    @classmethod
-    def validate_username(cls, value: object) -> object:
-        if not isinstance(value, str):
-            return value
-        value = value.strip()
-        if any(char.isspace() for char in value):
-            raise ValueError(
-                "Tên người dùng không được chứa khoảng trắng."
-            )
-        if "@" in value:
-            raise ValueError("Tên người dùng không được chứa ký tự @.")
-        return value
+
     @field_validator("email", mode="before")
     @classmethod
-    def validate_gmail_domain(cls, value: object) -> object:
-        if not isinstance(value, str):
-            return value
-        email = value.strip()
-        if not email.endswith("@gmail.com"):
-            raise ValueError("Email phải kết thúc bằng @gmail.com viết thường.")
-        return email
+    def normalize_email(cls, value: object) -> object:
+        return _normalize_email(value)
+
     @model_validator(mode="after")
     def check_password(self):
         if self.password != self.confirm_password:
             raise ValueError("Mật khẩu và xác nhận mật khẩu không khớp.")
         return self
 
+
 class UserResponse(BaseModel):
     id: str
     full_name: str
-    username: str
     email: EmailStr
     role: Literal["user", "admin"]
     is_active: bool
     is_verified: bool
-    created_at: datetime 
-    updated_at: datetime 
+    created_at: datetime
+    updated_at: datetime
     email_verified_at: datetime | None = None
+
 
 class UserInDB(BaseModel):
     id: str
     full_name: str
-    username: str
     email: str
     hashed_password: str
     role: Literal["user", "admin"]
     is_active: bool
     is_verified: bool
-    created_at: datetime 
-    updated_at: datetime 
+    created_at: datetime
+    updated_at: datetime
     email_verified_at: datetime | None = None
 
+
 class UserLogin(BaseModel):
-    username_or_email: str = Field(..., min_length=_constants["min_length"], max_length=_constants["max_length"])
-    password: str = Field(..., min_length=_constants["password_min_length"], max_length=_constants["password_max_length"])
-    @field_validator("username_or_email", mode="before")
+    email: EmailStr
+    password: str = Field(..., min_length=1, max_length=PASSWORD_MAX_LENGTH)
+
+    @field_validator("email", mode="before")
     @classmethod
-    def validate_username_or_email(cls, value: object) -> object:
-        if not isinstance(value, str):
-            return value
-        value = value.strip()
-        if any(char.isspace() for char in value):
-            raise ValueError(
-                "Tên người dùng hoặc email không được chứa khoảng trắng."
-            )
-        return value
+    def normalize_email(cls, value: object) -> object:
+        return _normalize_email(value)
+
 
 class TokenResponse(BaseModel):
     access_token: str

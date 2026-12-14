@@ -1,32 +1,53 @@
-from typing import Annotated
-
-from bson import ObjectId
-from fastapi import APIRouter, Cookie, Depends, Response
-from pymongo.errors import PyMongoError, DuplicateKeyError
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jwt.exceptions import InvalidTokenError
 from datetime import datetime, timezone
 
-from app.core.errors import ApiError
-from app.core.security import create_access_token, hash_password, verify_password, read_access_token
-from app.repositories.user import create_user, find_user_by_email, find_user_by_username,revoke_refresh_session, find_user_by_id, create_refresh_session, rotate_refresh_session
-from app.schemas.user import TokenResponse, UserBase, UserLogin, UserResponse
-from app.core.constants import REFRESH_SESSION_LIFETIME
+from fastapi import APIRouter, Cookie, Response
+from pymongo.errors import DuplicateKeyError, PyMongoError
+
+from app.api.dependencies import CurrentUser
 from app.core.config import settings
+from app.core.constants import ACCESS_SESSION_LIFETIME, REFRESH_SESSION_LIFETIME
+from app.core.errors import ApiError
+from app.core.security import create_access_token, hash_password, verify_password
+from app.repositories.user import (
+    create_refresh_session,
+    create_user,
+    find_user_by_email,
+    revoke_refresh_session,
+    rotate_refresh_session,
+)
+from app.schemas.user import UserBase, UserLogin, UserResponse
 
 router = APIRouter(prefix="/api", tags=["auth"])
-DUMMY_PASSWORD_HASH = hash_password("vit-ai-login-placeholder")
-bearer_scheme = HTTPBearer(auto_error=False)
-def set_refresh_cookie(response: Response, token: str, max_age: int)-> None:
-    response.set_cookie(
-        key = "refresh_token",
-        value = token,
-        httponly = True,
-        secure = settings.refresh_cookie_secure,
-        samesite = "lax",
-        path = "/api",
-        max_age = max_age
+
+def _auth_cookie_options() -> dict:
+    return {
+        "httponly": True,
+        "secure": settings.refresh_cookie_secure,
+        "samesite": "lax",
+        "path": "/api",
+    }
+
+
+def set_auth_cookies(
+    response: Response,
+    access_token: str,
+    refresh_token: str,
+    refresh_max_age: int,
+) -> None:
+    options = _auth_cookie_options()
+    cookies = (
+        ("access_token", access_token, int(ACCESS_SESSION_LIFETIME.total_seconds())),
+        ("refresh_token", refresh_token, refresh_max_age),
     )
+    for key, value, max_age in cookies:
+        response.set_cookie(key=key, value=value, max_age=max_age, **options)
+
+
+def clear_auth_cookies(response: Response) -> None:
+    options = _auth_cookie_options()
+    for key in ("access_token", "refresh_token"):
+        response.delete_cookie(key=key, **options)
+        
 
 @router.post("/register", response_model=UserResponse, status_code=201)
 def register_user(body: UserBase) -> UserResponse:
@@ -34,13 +55,7 @@ def register_user(body: UserBase) -> UserResponse:
         user = create_user(body)
     except DuplicateKeyError as e:
         key_pattern = (e.details or {}).get("keyPattern", {})
-        if "username" in key_pattern:
-            raise ApiError(
-                status_code=409,
-                code="AUTH_USERNAME_EXISTS",
-                detail="Tên người dùng đã tồn tại.",
-            )
-        elif "email" in key_pattern:
+        if "email" in key_pattern:
             raise ApiError(
                 status_code=409,
                 code="AUTH_EMAIL_EXISTS",
@@ -59,15 +74,10 @@ def register_user(body: UserBase) -> UserResponse:
         )
     return UserResponse.model_validate(user.model_dump(exclude={"hashed_password"}))
 
-@router.post("/login", response_model=TokenResponse)
-def login_user(body: UserLogin, response: Response) -> TokenResponse:
-    identifier = body.username_or_email
-
+@router.post("/login", response_model=UserResponse)
+def login_user(body: UserLogin, response: Response) -> UserResponse:
     try:
-        if "@" in identifier:
-            user = find_user_by_email(identifier)
-        else:
-            user = find_user_by_username(identifier)
+        user = find_user_by_email(str(body.email))
     except PyMongoError:
         raise ApiError(
             status_code=503,
@@ -75,10 +85,9 @@ def login_user(body: UserLogin, response: Response) -> TokenResponse:
             detail="Không thể kết nối đến cơ sở dữ liệu, vui lòng thử lại sau.",
         )
 
-    stored_hashed = user.get("hashed_password") if user else DUMMY_PASSWORD_HASH
-    password_ok = verify_password(body.password, stored_hashed)
+    password_ok = verify_password(body.password)
 
-    if user is None or not password_ok or not user["is_active"]:
+    if user is None or not password_ok or not user.get("is_active", False):
         raise ApiError(
             status_code=401,
             code="AUTH_INVALID_CREDENTIALS",
@@ -96,62 +105,25 @@ def login_user(body: UserLogin, response: Response) -> TokenResponse:
             detail="Không thể lưu phiên đăng nhập. Vui lòng thử lại.",
         )
 
-    set_refresh_cookie(
+    set_auth_cookies(
         response,
-        refresh_token,
-        int(REFRESH_SESSION_LIFETIME.total_seconds())
+        access_token=access_token,
+        refresh_token=refresh_token,
+        refresh_max_age=int(REFRESH_SESSION_LIFETIME.total_seconds()),
     )
-    return TokenResponse(access_token=access_token)
-
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-) -> UserResponse:
-    unauthorized = ApiError(
-        status_code=401,
-        code="AUTH_UNAUTHORIZED",
-        detail="Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-
-    if credentials is None:
-        raise unauthorized
-
-    try:
-        user_id = read_access_token(credentials.credentials)
-    except InvalidTokenError:
-        raise unauthorized
-
-    try:
-        user = find_user_by_id(user_id)
-    except PyMongoError:
-        raise ApiError(
-            status_code=503,
-            code="DB_MONGODB_UNAVAILABLE",
-            detail="Không thể kết nối cơ sở dữ liệu. Vui lòng thử lại.",
-        )
-
-    if user is None or not user["is_active"]:
-        raise unauthorized
-
     return UserResponse(id=str(user["_id"]), **user)
 
 
-def get_current_owner_id(user: UserResponse = Depends(get_current_user)) -> ObjectId:
-    return ObjectId(user.id)
-
-
-CurrentOwnerId = Annotated[ObjectId, Depends(get_current_owner_id)]
-
-
 @router.get("/me", response_model=UserResponse)
-def get_me(user: UserResponse = Depends(get_current_user)) -> UserResponse:
+def get_me(user: CurrentUser) -> UserResponse:
     return user
 
-@router.post("/refresh", response_model=TokenResponse)
+
+@router.post("/refresh", status_code=204)
 def refresh_access_token(
     response: Response,
     refresh_token: str | None = Cookie(default=None),
-) -> TokenResponse:
+) -> None:
     if not refresh_token:
         raise ApiError(
             status_code=401,
@@ -177,15 +149,19 @@ def refresh_access_token(
 
     user_id, new_refresh_token, expires_at = session
     remaining = expires_at - datetime.now(timezone.utc)
-    set_refresh_cookie(
-        response, 
-        new_refresh_token, 
-        max(0, int(remaining.total_seconds())))
+    set_auth_cookies(
+        response,
+        access_token=create_access_token(str(user_id)),
+        refresh_token=new_refresh_token,
+        refresh_max_age=max(0, int(remaining.total_seconds())),
+    )
 
-    return TokenResponse(access_token=create_access_token(str(user_id)))
 
 @router.post("/logout", status_code=204)
-def logout_user(refresh_token: str | None = Cookie(default=None)) -> Response:
+def logout_user(
+    response: Response,
+    refresh_token: str | None = Cookie(default=None),
+) -> None:
     if refresh_token:
         try:
             revoke_refresh_session(refresh_token)
@@ -196,13 +172,5 @@ def logout_user(refresh_token: str | None = Cookie(default=None)) -> Response:
                 detail="Không thể đăng xuất lúc này. Vui lòng thử lại.",
             )
 
-    response = Response(status_code=204)
-    response.delete_cookie(
-        key="refresh_token",
-        path="/api",
-        httponly=True,
-        secure=settings.refresh_cookie_secure,
-        samesite="lax",
-    )
-    return response
+    clear_auth_cookies(response)
 
