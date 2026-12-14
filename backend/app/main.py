@@ -6,6 +6,7 @@ from beanie import init_beanie
 from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi_babel import BabelMiddleware
 from pymongo import AsyncMongoClient
 from pymongo.errors import PyMongoError
 
@@ -16,6 +17,7 @@ from app.api.routes.conversations import router as conversations_router
 from app.api.routes.documents import router as documents_router
 from app.core.config import settings
 from app.core.errors import ApiError, register_error_handlers
+from app.core.i18n import babel_configs, select_locale
 from app.db.mongodb import ping_mongodb
 from app.repositories.user import create_user_indexes
 from app.schemas.system import DatabaseHealthResponse, HealthResponse
@@ -47,6 +49,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 register_error_handlers(app)
+# Xác định ngôn ngữ cho từng request từ header Accept-Language bằng fastapi-babel.
+app.add_middleware(
+    BabelMiddleware,
+    babel_configs=babel_configs,
+    locale_selector=select_locale,
+)
 # Cho phép trình duyệt gọi API từ các địa chỉ giao diện khai báo trong CORS_ORIGINS.
 app.add_middleware(
     CORSMiddleware,

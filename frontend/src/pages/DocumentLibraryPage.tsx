@@ -2,20 +2,32 @@
 
 import { useTranslation } from 'react-i18next';
 import type { DocumentListState } from '../types/document';
+import type { DocumentUploadStage } from '../services/api';
 import UploadZone from '../components/documents/UploadZone';
 import DocumentList from '../components/documents/DocumentList';
 import Icon from '../components/Icon';
 
+export interface UploadProgressState {
+  filename: string;
+  fileIndex: number;
+  totalFiles: number;
+  stage: DocumentUploadStage;
+  percent: number;
+  completed?: number;
+  total?: number;
+}
+
 interface Props {
   documentList?: DocumentListState;
   uploading: boolean;
+  uploadProgress: UploadProgressState | null;
   onRetry: () => void;
   onAdd: (files: File[]) => void;
   onDelete: (id: string) => void;
 }
 
 export default function DocumentLibraryPage({
-  documentList, uploading, onRetry, onAdd, onDelete,
+  documentList, uploading, uploadProgress, onRetry, onAdd, onDelete,
 }: Props) {
   const { t } = useTranslation();
 
@@ -39,6 +51,40 @@ export default function DocumentLibraryPage({
         {documentList?.status === 'loaded' ? (
           <>
             <UploadZone onSelect={onAdd} uploading={uploading} />
+            {uploading && (
+              <div className="upload-progress-box" role="status" aria-live="polite" style={{ marginBottom: '1rem' }}>
+                <div className="upload-progress-head">
+                  <span className="upload-progress-label">
+                    <i className="status-spinner" />
+                    {uploadProgress ? (
+                      <>
+                        <strong>{uploadProgress.filename}</strong>
+                        {uploadProgress.totalFiles > 1 && ` (${uploadProgress.fileIndex}/${uploadProgress.totalFiles})`}
+                        {' · '}
+                        {uploadProgress.stage === 'embedding' && uploadProgress.completed != null && uploadProgress.total != null
+                          ? t('documents.progress.embeddingCount', { completed: uploadProgress.completed, total: uploadProgress.total })
+                          : uploadProgress.stage === 'chunking' && uploadProgress.total != null
+                            ? t('documents.progress.chunkingDone', { total: uploadProgress.total })
+                            : t(`documents.progress.${uploadProgress.stage}`)}
+                      </>
+                    ) : t('documents.uploadingNotice')}
+                  </span>
+                  <span className="upload-progress-percent">{uploadProgress?.percent ?? 0}%</span>
+                </div>
+                <div
+                  className="upload-progress-track"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={uploadProgress?.percent ?? 0}
+                >
+                  <div
+                    className="upload-progress-fill"
+                    style={{ width: `${uploadProgress?.percent ?? 0}%` }}
+                  />
+                </div>
+              </div>
+            )}
             <div className="list-heading">
               <h2>{t('documents.uploadedHeading')}</h2>
               <span>{t('documents.count', { count: documentList.files.length })}</span>

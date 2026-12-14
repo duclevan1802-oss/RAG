@@ -9,13 +9,15 @@ from typing import Any
 from urllib.parse import quote
 
 from bson import ObjectId
-from fastapi import APIRouter, File, UploadFile
-from fastapi.responses import Response, StreamingResponse
+from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from gridfs.errors import NoFile
 from pymongo.errors import PyMongoError
 from app.api.dependencies import CurrentOwnerId
+from app.core.config import settings
 from app.core.constants import ALLOWED_EXTENSIONS, MAX_FILE_SIZE
 from app.core.errors import ApiError
+from app.core.i18n import select_locale, translate_error
 from app.schemas.document import DocumentDeleteResponse, DocumentRename, DocumentResponse
 
 from app.services.storage import (
@@ -30,12 +32,13 @@ from app.repositories.documents import (
     list_atlas_files,
 )
 from app.schemas.document import DocumentTextResponse
-from app.services.parsers.pdf import PDFParsingError, extract_pdf_text
+from app.services.parsers.pdf import PDFParsingError, extract_pdf_text, highlight_pdf_chunk
 from app.schemas.document import (DOCXTextResponse,  StoredDocumentChunksResponse,) 
 
 from app.services.parsers.docx import (
     DOCXParsingError,
     extract_docx_text,
+    render_docx_highlighted_html,
 )
 from app.workers.ingestion import (
     process_uploaded_document,
@@ -43,7 +46,7 @@ from app.workers.ingestion import (
 )
 from chromadb.errors import ChromaError
 from app.core.document_operations import DocumentBusyError
-from app.repositories.document_chunks import (list_document_chunks,)
+from app.repositories.document_chunks import find_document_chunk, list_document_chunks
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -109,9 +112,11 @@ def upload_document(
 
 @router.post("/stream")
 async def upload_document_stream(
+    request: Request,
     owner_id: CurrentOwnerId,
     file: UploadFile = File(...),
 ) -> StreamingResponse:
+    locale = select_locale(request)
     try:
         filename = Path(file.filename or "").name
         extension = Path(filename).suffix.lower()
@@ -157,13 +162,29 @@ async def upload_document_stream(
                 )
                 push({"type": "done", "document": processed.model_dump(mode="json")})
             except DocumentBusyError as error:
-                push({"type": "error", "code": "DOC_BUSY", "detail": str(error)})
+                push({
+                    "type": "error",
+                    "code": "DOC_BUSY",
+                    "detail": translate_error("DOC_BUSY", str(error), locale=locale),
+                })
             except NoFile:
-                push({"type": "error", "code": "DOC_NOT_FOUND", "detail": "File không còn tồn tại."})
+                push({
+                    "type": "error",
+                    "code": "DOC_NOT_FOUND",
+                    "detail": translate_error("DOC_NOT_FOUND", "File không còn tồn tại.", locale=locale),
+                })
             except PyMongoError:
-                push({"type": "error", "code": "DOC_UPLOAD_FAILED", "detail": "Không lưu được dữ liệu lên Atlas."})
+                push({
+                    "type": "error",
+                    "code": "DOC_UPLOAD_FAILED",
+                    "detail": translate_error("DOC_UPLOAD_FAILED", "Không lưu được dữ liệu lên Atlas.", locale=locale),
+                })
             except Exception:
-                push({"type": "error", "code": "DOC_OPERATION_FAILED", "detail": "Không xử lý được tài liệu."})
+                push({
+                    "type": "error",
+                    "code": "DOC_OPERATION_FAILED",
+                    "detail": translate_error("DOC_OPERATION_FAILED", "Không xử lý được tài liệu.", locale=locale),
+                })
             finally:
                 push(None)
 
@@ -197,14 +218,42 @@ def get_document_file(
     file_id: str,
     owner_id: CurrentOwnerId,
     download: bool = False,
+    chunk_number: int | None = Query(default=None, ge=1),
+    embed: bool = False,
 ):
     if not ObjectId.is_valid(file_id):
         raise ApiError(400, "DOC_INVALID_ID", "ID file không hợp lệ.")
 
     try:
         filename, content = read_from_atlas(file_id, owner_id)
+        extension = Path(filename).suffix.lower()
+        if chunk_number is not None and not download:
+            chunk = find_document_chunk(file_id, owner_id, chunk_number)
+            if extension == ".pdf" and chunk is not None:
+                content = highlight_pdf_chunk(content, chunk.text, chunk.page_number)
+            elif extension == ".docx":
+                html_doc = render_docx_highlighted_html(
+                    content=content,
+                    filename=filename,
+                    download_url=f"/api/documents/{file_id}/file?download=true",
+                    chunk_text=chunk.text if chunk is not None else "",
+                    block_number=chunk.block_number if chunk is not None else None,
+                    embed=embed,
+                )
+                frame_ancestors = " ".join(["'self'", *settings.cors_origins])
+                return HTMLResponse(
+                    content=html_doc,
+                    headers={
+                        "Content-Security-Policy": (
+                            f"default-src 'none'; style-src 'unsafe-inline'; "
+                            f"script-src 'unsafe-inline'; frame-ancestors {frame_ancestors}"
+                        )
+                    },
+                )
     except NoFile:
         raise ApiError(404, "DOC_NOT_FOUND", "Không tìm thấy file.")
+    except DOCXParsingError as error:
+        raise ApiError(422, "DOC_PARSE_FAILED", str(error)) from error
     except PyMongoError:
         raise ApiError(503, "DOC_READ_FAILED", "Không đọc được file từ Atlas.")
 

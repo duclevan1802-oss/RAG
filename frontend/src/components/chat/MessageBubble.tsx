@@ -2,15 +2,16 @@
 
 import { lazy, memo, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Message } from '../../types/chat';
+import type { Message, Source } from '../../types/chat';
 import AttachmentList from './AttachmentList';
 import SourcePanel from './SourcePanel';
+import SourceViewerModal from './SourceViewerModal';
 import Icon from '../Icon';
 import BrandLogo from '../BrandLogo';
 
 const activityDots = <span className="activity-dots" aria-hidden="true"><i /><i /><i /></span>;
 
-function PlainMessage({ content, streaming }: { content: string; streaming?: boolean }) {
+function PlainMessage({ content, streaming }: { content: string; streaming?: boolean; sources?: Source[]; onOpenSource?: (source: Source) => void }) {
   return <p className={streaming ? 'message-text is-streaming' : 'message-text'}>{content}</p>;
 }
 
@@ -22,6 +23,12 @@ const AnswerMarkdown = lazy(() =>
 export default memo(function MessageBubble({ message }: { message: Message }) {
   const { t } = useTranslation();
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [activeSource, setActiveSource] = useState<Source | null>(null);
+
+  function handleOpenSource(source: Source) {
+    // Hiển thị tài liệu gốc (PDF hoặc DOCX) đã bôi vàng đúng chunk ngay trong giao diện.
+    setActiveSource(source);
+  }
   const user = message.role === 'user';
   const hasAnswer = Boolean(message.content.trim());
   const showThinking = Boolean(message.thinking?.trim());
@@ -62,11 +69,22 @@ export default memo(function MessageBubble({ message }: { message: Message }) {
             {user && <strong className="message-author">{t('chat.message.you')}</strong>}
             {hasAnswer && (user ? <PlainMessage content={message.content} /> : (
               <Suspense fallback={<PlainMessage content={message.content} streaming={message.streaming} />}>
-                <AnswerMarkdown content={message.content} streaming={message.streaming} />
+                <AnswerMarkdown
+                  content={message.content}
+                  streaming={message.streaming}
+                  sources={message.sources}
+                  onOpenSource={handleOpenSource}
+                />
               </Suspense>
             ))}
             <AttachmentList attachments={message.attachments ?? []} />
-            {!message.streaming && <SourcePanel sources={message.sources ?? []} answer={message.content} />}
+            {!message.streaming && (
+              <SourcePanel
+                sources={message.sources ?? []}
+                answer={message.content}
+                onOpenSource={handleOpenSource}
+              />
+            )}
             {!user && !message.streaming && hasAnswer && (
               <div className="message-actions">
                 <button className="copy-answer" type="button" onClick={copyAnswer}>
@@ -80,6 +98,7 @@ export default memo(function MessageBubble({ message }: { message: Message }) {
           </div>
         )}
       </div>
+      <SourceViewerModal source={activeSource} onClose={() => setActiveSource(null)} />
     </article>
   );
 });

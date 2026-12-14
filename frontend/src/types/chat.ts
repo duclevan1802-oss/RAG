@@ -1,7 +1,16 @@
 // Các kiểu TypeScript cho tin nhắn, nguồn RAG, hội thoại và dữ liệu API chat.
 
 export interface Attachment { id: string; filename: string }
-export interface Source { id: string; filename: string; page?: number; excerpt: string; number?: number }
+export interface Source {
+  id: string;
+  documentId: string;
+  filename: string;
+  page?: number;
+  blockNumber?: number;
+  chunkNumber?: number;
+  excerpt: string;
+  number?: number;
+}
 export interface Message {
   id: string | null;
   role: 'user' | 'assistant';

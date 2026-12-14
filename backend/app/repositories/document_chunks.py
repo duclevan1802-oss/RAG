@@ -124,6 +124,26 @@ def publish_document_index(
         "error": None,
     })
 
+def find_document_chunk(
+    file_id: str,
+    owner_id: ObjectId,
+    chunk_number: int,
+) -> StoredDocumentChunk | None:
+    document_id = ObjectId(file_id)
+
+    with create_mongo_client() as client:
+        database = client[settings.mongodb_database]
+        document = database[COLLECTION_NAME].find_one({
+            "document_id": document_id,
+            "owner_id": owner_id,
+            "chunk_number": chunk_number,
+        })
+
+    if document is None:
+        return None
+    return chunk_from_mongo(document)
+
+
 def list_document_chunks(
     file_id: str,
     owner_id: ObjectId,

@@ -49,25 +49,4 @@ export function setAppLanguage(language: SupportedLanguage): void {
   }
 }
 
-export function translateApiError(
-  code: string | undefined,
-  params: Record<string, unknown> | undefined,
-  fallbackDetail?: string,
-  fallbackKey?: string,
-): string {
-  if (code) {
-    const key = `errors.${code}`;
-    if (i18n.exists(key)) {
-      return String(i18n.t(key, params ?? {}));
-    }
-  }
-  if (fallbackDetail) {
-    return fallbackDetail;
-  }
-  if (fallbackKey) {
-    return String(i18n.t(fallbackKey));
-  }
-  return String(i18n.t('errors.VALIDATION_ERROR'));
-}
-
 export default i18n;

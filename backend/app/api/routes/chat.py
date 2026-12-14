@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.dependencies import CurrentOwnerId
 from app.core.errors import ApiError
+from app.core.i18n import select_locale, translate_error
 from app.repositories.conversations import add_message, create_conversation, list_recent_messages_for_llm
 from app.schemas.chat import (
     RagStreamEvent,
@@ -82,6 +83,7 @@ async def chat_with_documents_stream(
 async def stream_chat_answer(
     owner_id: ObjectId, question: MessageResponse, request: Request,
 ) -> AsyncIterator[RagStreamEvent]:
+    locale = select_locale(request)
     conversation_id = question.conversation_id
     chunks: list[RetrievedChunk] = []
     try:
@@ -98,7 +100,11 @@ async def stream_chat_answer(
         yield RagStreamEvent(
             type="error",
             error_code="CHAT_CONTEXT_FAILED",
-            content="Không chuẩn bị được ngữ cảnh trả lời.",
+            content=translate_error(
+                "CHAT_CONTEXT_FAILED",
+                "Không chuẩn bị được ngữ cảnh trả lời.",
+                locale=locale,
+            ),
         )
         return
 
@@ -128,17 +134,23 @@ async def stream_chat_answer(
             raise GroqResponseError("Luồng trả lời bị ngắt trước khi hoàn tất.")
     except RateLimitError:
         error_code = "CHAT_RATE_LIMITED"
-        error_detail = "Groq đã chạm hạn mức. Hãy thử lại sau."
+        error_detail = translate_error(
+            error_code, "Groq đã chạm hạn mức. Hãy thử lại sau.", locale=locale
+        )
     except APITimeoutError:
         error_code = "CHAT_TIMEOUT"
-        error_detail = "Groq phản hồi quá thời gian chờ."
+        error_detail = translate_error(
+            error_code, "Groq phản hồi quá thời gian chờ.", locale=locale
+        )
     except GroqResponseError as error:
         error_code = "CHAT_RESPONSE_ERROR"
-        error_detail = str(error)
+        error_detail = translate_error(error_code, str(error), locale=locale)
     except APIError:
         logger.exception("Groq request failed for %s", conversation_id)
         error_code = "CHAT_PROVIDER_ERROR"
-        error_detail = "Không lấy được câu trả lời từ Groq."
+        error_detail = translate_error(
+            error_code, "Không lấy được câu trả lời từ Groq.", locale=locale
+        )
 
     if done_reason == "length":
         note = "\n\n[Câu trả lời đã đạt giới hạn độ dài.]"
@@ -171,7 +183,11 @@ async def stream_chat_answer(
         yield RagStreamEvent(
             type="error",
             error_code="CHAT_SAVE_FAILED",
-            content="Không lưu được câu trả lời vào lịch sử.",
+            content=translate_error(
+                "CHAT_SAVE_FAILED",
+                "Không lưu được câu trả lời vào lịch sử.",
+                locale=locale,
+            ),
         )
         return
 

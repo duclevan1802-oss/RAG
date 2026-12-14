@@ -18,3 +18,4 @@ beanie>=2,<3
 pwdlib[argon2]
 email-validator
 PyJWT
+fastapi-babel

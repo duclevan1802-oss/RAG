@@ -6,7 +6,7 @@ import type {
   MessagePageFromApi,
   RagStreamEvent,
 } from '../types/chat';
-import i18n, { translateApiError } from '../i18n';
+import i18n from '../i18n';
 
 
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
@@ -81,27 +81,23 @@ interface ApiErrorBody {
   params?: unknown;
 }
 
+function withLanguageHeader(headers?: HeadersInit): Headers {
+  const merged = new Headers(headers);
+  if (!merged.has('Accept-Language')) {
+    merged.set('Accept-Language', i18n.language || 'vi');
+  }
+  return merged;
+}
+
 function resolveErrorMessage(body: ApiErrorBody | null, fallbackMessage: string): string {
-  const code = typeof body?.code === 'string' ? body.code : undefined;
-  const params = body?.params && typeof body.params === 'object'
-    ? (body.params as Record<string, unknown>)
-    : undefined;
-  const detail = typeof body?.detail === 'string' ? body.detail : undefined;
-  return translateApiError(code, params, detail) || fallbackMessage;
+  // Backend đã dịch sẵn thông báo lỗi theo header Accept-Language (fastapi-babel).
+  const detail = typeof body?.detail === 'string' ? body.detail.trim() : '';
+  return detail || fallbackMessage;
 }
 
 async function readErrorMessage(response: Response, fallbackMessage: string): Promise<string> {
   const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
-  if (!body) return fallbackMessage;
-  const code = typeof body.code === 'string' ? body.code : undefined;
-  const params = body.params && typeof body.params === 'object'
-    ? (body.params as Record<string, unknown>)
-    : undefined;
-  const detail = typeof body.detail === 'string' ? body.detail : undefined;
-  if (code && i18n.exists(`errors.${code}`)) {
-    return String(i18n.t(`errors.${code}`, params ?? {}));
-  }
-  return detail || fallbackMessage;
+  return resolveErrorMessage(body, fallbackMessage);
 }
 
 async function refreshSession(): Promise<boolean> {
@@ -111,6 +107,7 @@ async function refreshSession(): Promise<boolean> {
     const response = await fetch(`${API_BASE_URL}/api/refresh`, {
       method: 'POST',
       credentials: 'include',
+      headers: withLanguageHeader(),
     });
 
     if (response.status === 401) return false;
@@ -128,10 +125,12 @@ async function refreshSession(): Promise<boolean> {
 }
 
 async function fetchProtectedApi(path: string, options: RequestInit = {}) {
-  let response = await fetch(`${API_BASE_URL}${path}`, {
+  const requestOptions: RequestInit = {
     ...options,
+    headers: withLanguageHeader(options.headers),
     credentials: 'include',
-  });
+  };
+  let response = await fetch(`${API_BASE_URL}${path}`, requestOptions);
 
   if (response.status !== 401 || options.signal?.aborted) {
     return response;
@@ -143,10 +142,7 @@ async function fetchProtectedApi(path: string, options: RequestInit = {}) {
     throw new Error(String(i18n.t('errors.AUTH_SESSION_EXPIRED')));
   }
 
-  response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    credentials: 'include',
-  });
+  response = await fetch(`${API_BASE_URL}${path}`, requestOptions);
 
   if (response.status === 401) {
     authExpiredHandler?.();
@@ -280,6 +276,66 @@ export async function uploadDocumentStream(
   }
 }
 
+export interface DocumentPageTextFromApi {
+  page_number: number;
+  text: string;
+  has_text: boolean;
+}
+
+export interface DocumentTextBlockFromApi {
+  block_number: number;
+  kind: string;
+  text: string;
+  has_text: boolean;
+}
+
+export type DocumentExtractedText =
+  | {
+      id: string;
+      filename: string;
+      total_pages: number;
+      pages: DocumentPageTextFromApi[];
+    }
+  | {
+      id: string;
+      filename: string;
+      total_blocks: number;
+      blocks: DocumentTextBlockFromApi[];
+    };
+
+export async function getDocumentText(fileId: string): Promise<DocumentExtractedText> {
+  const response = await fetchProtectedApi(`/api/documents/${encodeURIComponent(fileId)}/text`);
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, String(i18n.t('documents.loadFailed'))));
+  }
+  return response.json();
+}
+
+export function getDocumentFileUrl(
+  fileId: string,
+  page?: number,
+  chunkNumber?: number,
+  options?: { embed?: boolean; download?: boolean },
+): string {
+  const base = `${API_BASE_URL}/api/documents/${encodeURIComponent(fileId)}/file`;
+  const params = new URLSearchParams();
+  if (chunkNumber != null) params.set('chunk_number', String(chunkNumber));
+  if (options?.embed) params.set('embed', 'true');
+  if (options?.download) params.set('download', 'true');
+  const query = params.toString() ? `?${params.toString()}` : '';
+  const hash = page != null ? `#page=${page}` : '';
+  return `${base}${query}${hash}`;
+}
+
+// Bảo đảm cookie access_token còn hiệu lực trước khi để trình duyệt tự tải URL (iframe, tab mới).
+// Các URL đó không đi qua fetchProtectedApi nên không được tự refresh khi gặp 401.
+export async function ensureSession(): Promise<void> {
+  const response = await fetchProtectedApi('/api/me');
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, String(i18n.t('auth.checkSessionError'))));
+  }
+}
+
 export async function deleteDocument(fileId: string): Promise<void> {
   const response = await fetchProtectedApi(
     `/api/documents/${encodeURIComponent(fileId)}`,
@@ -388,7 +444,7 @@ export async function loginUser(
   const response = await fetch(`${API_BASE_URL}/api/login`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withLanguageHeader({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       email,
       password,
@@ -421,7 +477,7 @@ type RegisterRequest = {
 export async function registerUser(data: RegisterRequest): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/api/register`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withLanguageHeader({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(data),
   });
 
@@ -451,6 +507,7 @@ export async function registerUser(data: RegisterRequest): Promise<void> {
 export async function restoreSession(): Promise<UserProfile | null> {
   let response = await fetch(`${API_BASE_URL}/api/me`, {
     credentials: 'include',
+    headers: withLanguageHeader(),
   });
 
   if (response.status === 401) {
@@ -459,6 +516,7 @@ export async function restoreSession(): Promise<UserProfile | null> {
 
     response = await fetch(`${API_BASE_URL}/api/me`, {
       credentials: 'include',
+      headers: withLanguageHeader(),
     });
     if (response.status === 401) return null;
   }
@@ -474,6 +532,7 @@ export async function logoutUser(): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/api/logout`, {
     method: 'POST',
     credentials: 'include',
+    headers: withLanguageHeader(),
   });
 
   if (!response.ok && response.status !== 204) {

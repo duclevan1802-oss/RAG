@@ -85,9 +85,11 @@ def login_user(body: UserLogin, response: Response) -> UserResponse:
             detail="Không thể kết nối đến cơ sở dữ liệu, vui lòng thử lại sau.",
         )
 
-    password_ok = verify_password(body.password)
-
-    if user is None or not password_ok or not user.get("is_active", False):
+    if (
+        user is None
+        or not verify_password(body.password, user["hashed_password"])
+        or not user.get("is_active", False)
+    ):
         raise ApiError(
             status_code=401,
             code="AUTH_INVALID_CREDENTIALS",

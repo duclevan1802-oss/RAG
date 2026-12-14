@@ -1721,3 +1721,174 @@ td:last-child { width: 3.5rem; }
 @media (max-width: 34rem) {
   .auth-card { padding: 1.25rem; border-radius: 1rem; }
 }
+
+
+/* Trích dẫn số nhỏ gọn trong câu trả lời, tự giãn ra thành "Nguồn N" khi trỏ chuột vào. */
+.citation-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  margin-inline: .15rem;
+  padding: 0 .35rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: .72rem;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: .15em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .18s ease, color .18s ease, border-color .18s ease, padding .22s ease;
+}
+.citation-chip-label {
+  display: inline-block;
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: max-width .22s ease, opacity .18s ease;
+}
+.citation-chip:hover,
+.citation-chip:focus-visible {
+  padding: 0 .55rem;
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+:root[data-theme="dark"] .citation-chip:hover,
+:root[data-theme="dark"] .citation-chip:focus-visible {
+  background: #38bdf8;
+  color: #091019;
+  border-color: #7dd3fc;
+}
+.citation-chip:hover .citation-chip-label,
+.citation-chip:focus-visible .citation-chip-label {
+  max-width: 5.5rem;
+  opacity: 1;
+}
+.citation-chip.is-static {
+  cursor: default;
+}
+
+/* Cho phép bấm vào từng mục trong phần Nguồn tài liệu. */
+.source-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.source-open-hint {
+  color: var(--accent);
+  font-size: .75rem;
+  font-weight: 600;
+  opacity: .85;
+}
+.source-item-clickable {
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+.source-item-clickable:hover,
+.source-item-clickable:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  outline: none;
+}
+
+/* Hộp thoại xem trực tiếp tài liệu gốc (PDF/DOCX) đã bôi vàng đúng chunk ngay trong giao diện. */
+.source-viewer-modal {
+  width: min(64rem, calc(100% - 2rem));
+  height: min(88dvh, 56rem);
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overflow: hidden;
+}
+.source-viewer-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+.source-viewer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .875rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+.source-viewer-meta {
+  min-width: 0;
+  display: grid;
+  gap: .25rem;
+}
+.source-viewer-meta h2 {
+  margin: 0;
+  font-size: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source-viewer-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+.source-viewer-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .15rem .5rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: .75rem;
+  font-weight: 700;
+}
+.source-viewer-actions {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-shrink: 0;
+}
+.source-viewer-open-file {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  min-height: 2.25rem;
+  padding: .375rem .75rem;
+  border-radius: .625rem;
+  text-decoration: none;
+  font-size: .8125rem;
+  font-weight: 600;
+}
+.source-viewer-frame-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #2b2d31;
+}
+.source-viewer-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #2b2d31;
+}
+.source-viewer-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .75rem;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: .9rem;
+  z-index: 1;
+}

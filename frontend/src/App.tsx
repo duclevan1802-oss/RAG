@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import i18n, { translateApiError } from './i18n';
+import i18n from './i18n';
 import Sidebar from './components/layout/Sidebar';
 import ChatPage from './pages/ChatPage';
 import DocumentLibraryPage from './pages/DocumentLibraryPage';
@@ -36,11 +36,21 @@ function requestWorkspaceOverview() {
   };
 }
 
+function parseChunkNumber(chunkId: string): number | undefined {
+  const match = /:chunk:(\d+)$/.exec(chunkId);
+  if (!match) return undefined;
+  const parsed = Number(match[1]);
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : undefined;
+}
+
 function displaySources(sources: RagSourceFromApi[]): Source[] {
   return sources.map(source => ({
     id: source.chunk_id,
+    documentId: source.document_id,
     filename: source.filename,
     page: source.page_number ?? undefined,
+    blockNumber: source.block_number ?? undefined,
+    chunkNumber: parseChunkNumber(source.chunk_id),
     excerpt: source.text,
     number: source.source_number ?? undefined,
   }));
@@ -705,7 +715,7 @@ async function send(
           return;
         case 'error':
           showStreamError(
-            translateApiError(event.error_code, undefined, event.content),
+            event.content || String(i18n.t('chat.streamFailed')),
             event.assistant_message_id,
           );
           return;
@@ -793,7 +803,7 @@ const chatContent =
         onLogout={onLogout}
       />
       <main className="main" id="workspace-main" tabIndex={-1}>
-        {(documentsError || historyError || uploading) && (
+        {(documentsError || historyError) && (
           <div className="workspace-notices">
             {documentsError && (
               <div className="notice-row" role="alert">
@@ -811,40 +821,6 @@ const chatContent =
                 </button>
               </div>
             )}
-            {uploading && (
-              <div className="upload-progress-box" role="status" aria-live="polite">
-                <div className="upload-progress-head">
-                  <span className="upload-progress-label">
-                    <i className="status-spinner" />
-                    {uploadProgress ? (
-                      <>
-                        <strong>{uploadProgress.filename}</strong>
-                        {uploadProgress.totalFiles > 1 && ` (${uploadProgress.fileIndex}/${uploadProgress.totalFiles})`}
-                        {' · '}
-                        {uploadProgress.stage === 'embedding' && uploadProgress.completed != null && uploadProgress.total != null
-                          ? t('documents.progress.embeddingCount', { completed: uploadProgress.completed, total: uploadProgress.total })
-                          : uploadProgress.stage === 'chunking' && uploadProgress.total != null
-                            ? t('documents.progress.chunkingDone', { total: uploadProgress.total })
-                            : t(`documents.progress.${uploadProgress.stage}`)}
-                      </>
-                    ) : t('documents.uploadingNotice')}
-                  </span>
-                  <span className="upload-progress-percent">{uploadProgress?.percent ?? 0}%</span>
-                </div>
-                <div
-                  className="upload-progress-track"
-                  role="progressbar"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={uploadProgress?.percent ?? 0}
-                >
-                  <div
-                    className="upload-progress-fill"
-                    style={{ width: `${uploadProgress?.percent ?? 0}%` }}
-                  />
-                </div>
-              </div>
-            )}
           </div>
         )}
         {page === 'chat' ? chatContent : page === 'admin' && user.role === 'admin' ? (
@@ -853,6 +829,7 @@ const chatContent =
           <DocumentLibraryPage
             documentList={documentList}
             uploading={uploading}
+            uploadProgress={uploadProgress}
             onRetry={() => void loadDocuments(true)}
             onAdd={handleUpload}
             onDelete={handleDeleteDocument}

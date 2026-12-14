@@ -1,0 +1,127 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "INTERNAL_SERVER_ERROR"
+msgstr "Internal server error. Please try again later."
+
+msgid "AUTH_USERNAME_EXISTS"
+msgstr "Username already exists."
+
+msgid "AUTH_EMAIL_EXISTS"
+msgstr "Email already exists."
+
+msgid "AUTH_ACCOUNT_EXISTS"
+msgstr "Account information already exists."
+
+msgid "AUTH_REGISTER_FAILED"
+msgstr "Could not save your account. Please try again later."
+
+msgid "AUTH_INVALID_CREDENTIALS"
+msgstr "Invalid email or password."
+
+msgid "AUTH_SESSION_SAVE_FAILED"
+msgstr "Could not save login session. Please try again."
+
+msgid "AUTH_UNAUTHORIZED"
+msgstr "Invalid session. Please sign in again."
+
+msgid "AUTH_FORBIDDEN"
+msgstr "You do not have permission to perform this action."
+
+msgid "ADMIN_INVALID_USER_ID"
+msgstr "Invalid user ID."
+
+msgid "ADMIN_SELF_ACTION_FORBIDDEN"
+msgstr "You cannot lock or demote your own admin account."
+
+msgid "ADMIN_USER_NOT_FOUND"
+msgstr "User not found."
+
+msgid "AUTH_REFRESH_REQUIRED"
+msgstr "Please sign in again."
+
+msgid "AUTH_SESSION_EXPIRED"
+msgstr "Your session has expired. Please sign in again."
+
+msgid "AUTH_SESSION_CHECK_FAILED"
+msgstr "Could not verify your session. Please try again."
+
+msgid "AUTH_LOGOUT_FAILED"
+msgstr "Could not sign out right now. Please try again."
+
+msgid "DOC_UNSUPPORTED_TYPE"
+msgstr "Only PDF, DOCX, PNG, and JPG files are accepted."
+
+msgid "DOC_EMPTY_FILE"
+msgstr "The file is empty."
+
+msgid "DOC_FILE_TOO_LARGE"
+msgstr "File exceeds the {max_mb} MB limit."
+
+msgid "DOC_BUSY"
+msgstr "This document is currently being processed or deleted. Please try again later."
+
+msgid "DOC_NOT_FOUND"
+msgstr "Document not found."
+
+msgid "DOC_INVALID_ID"
+msgstr "Invalid document ID."
+
+msgid "DOC_INVALID_OPERATION"
+msgstr "Invalid document operation."
+
+msgid "DOC_UPLOAD_FAILED"
+msgstr "Could not save file to server."
+
+msgid "DOC_LIST_FAILED"
+msgstr "Could not load document list."
+
+msgid "DOC_READ_FAILED"
+msgstr "Could not read file from server."
+
+msgid "DOC_OPERATION_FAILED"
+msgstr "Could not complete the file operation."
+
+msgid "DOC_VECTOR_STORE_ERROR"
+msgstr "ChromaDB operation failed. Please try again."
+
+msgid "DOC_EXTRACT_UNSUPPORTED"
+msgstr "Text extraction currently supports PDF and DOCX only."
+
+msgid "DOC_PARSE_FAILED"
+msgstr "Could not parse document content."
+
+msgid "DOC_CHUNKS_READ_FAILED"
+msgstr "Could not read document chunks from database."
+
+msgid "CONV_INVALID_REQUEST"
+msgstr "Invalid conversation request."
+
+msgid "CONV_NOT_FOUND"
+msgstr "Conversation not found."
+
+msgid "CHAT_CONTEXT_FAILED"
+msgstr "Could not prepare RAG context."
+
+msgid "CHAT_RATE_LIMITED"
+msgstr "Groq rate limit reached. Please try again later."
+
+msgid "CHAT_TIMEOUT"
+msgstr "Groq timed out while responding."
+
+msgid "CHAT_PROVIDER_ERROR"
+msgstr "Could not get a response from Groq."
+
+msgid "CHAT_RESPONSE_ERROR"
+msgstr "The answer stream ended unexpectedly."
+
+msgid "CHAT_SAVE_FAILED"
+msgstr "Could not save the answer to chat history."
+
+msgid "DB_MONGODB_UNAVAILABLE"
+msgstr "Unable to connect to the database. Please try again later."
+
+msgid "VALIDATION_ERROR"
+msgstr "Please check your input."

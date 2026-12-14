@@ -1,0 +1,127 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: vi\n"
+
+msgid "INTERNAL_SERVER_ERROR"
+msgstr "Hệ thống gặp lỗi nội bộ. Vui lòng thử lại sau."
+
+msgid "AUTH_USERNAME_EXISTS"
+msgstr "Tên người dùng đã tồn tại."
+
+msgid "AUTH_EMAIL_EXISTS"
+msgstr "Email đã tồn tại."
+
+msgid "AUTH_ACCOUNT_EXISTS"
+msgstr "Thông tin tài khoản đã tồn tại."
+
+msgid "AUTH_REGISTER_FAILED"
+msgstr "Không lưu tài khoản được, vui lòng thử lại sau."
+
+msgid "AUTH_INVALID_CREDENTIALS"
+msgstr "Email hoặc mật khẩu không đúng."
+
+msgid "AUTH_SESSION_SAVE_FAILED"
+msgstr "Không thể lưu phiên đăng nhập. Vui lòng thử lại."
+
+msgid "AUTH_UNAUTHORIZED"
+msgstr "Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại."
+
+msgid "AUTH_FORBIDDEN"
+msgstr "Bạn không có quyền thực hiện thao tác này."
+
+msgid "ADMIN_INVALID_USER_ID"
+msgstr "ID người dùng không hợp lệ."
+
+msgid "ADMIN_SELF_ACTION_FORBIDDEN"
+msgstr "Không thể tự khóa hoặc tự hạ quyền tài khoản quản trị của chính bạn."
+
+msgid "ADMIN_USER_NOT_FOUND"
+msgstr "Không tìm thấy người dùng."
+
+msgid "AUTH_REFRESH_REQUIRED"
+msgstr "Vui lòng đăng nhập lại."
+
+msgid "AUTH_SESSION_EXPIRED"
+msgstr "Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại."
+
+msgid "AUTH_SESSION_CHECK_FAILED"
+msgstr "Không thể kiểm tra phiên đăng nhập. Vui lòng thử lại."
+
+msgid "AUTH_LOGOUT_FAILED"
+msgstr "Không thể đăng xuất lúc này. Vui lòng thử lại."
+
+msgid "DOC_UNSUPPORTED_TYPE"
+msgstr "Chỉ nhận PDF, DOCX, PNG và JPG."
+
+msgid "DOC_EMPTY_FILE"
+msgstr "File đang trống."
+
+msgid "DOC_FILE_TOO_LARGE"
+msgstr "File vượt quá {max_mb} MB."
+
+msgid "DOC_BUSY"
+msgstr "Tài liệu đang được xử lý hoặc xóa. Hãy thử lại sau."
+
+msgid "DOC_NOT_FOUND"
+msgstr "Không tìm thấy tài liệu."
+
+msgid "DOC_INVALID_ID"
+msgstr "ID tài liệu không hợp lệ."
+
+msgid "DOC_INVALID_OPERATION"
+msgstr "Thao tác với tài liệu không hợp lệ."
+
+msgid "DOC_UPLOAD_FAILED"
+msgstr "Không lưu được dữ liệu lên máy chủ."
+
+msgid "DOC_LIST_FAILED"
+msgstr "Không lấy được danh sách tài liệu."
+
+msgid "DOC_READ_FAILED"
+msgstr "Không đọc được tệp từ máy chủ."
+
+msgid "DOC_OPERATION_FAILED"
+msgstr "Không thực hiện được thao tác với tài liệu."
+
+msgid "DOC_VECTOR_STORE_ERROR"
+msgstr "Không thực hiện được thao tác ChromaDB. Hãy thử lại."
+
+msgid "DOC_EXTRACT_UNSUPPORTED"
+msgstr "Hiện hỗ trợ trích xuất nội dung PDF và DOCX."
+
+msgid "DOC_PARSE_FAILED"
+msgstr "Không đọc được nội dung tài liệu."
+
+msgid "DOC_CHUNKS_READ_FAILED"
+msgstr "Không đọc được các đoạn tài liệu từ cơ sở dữ liệu."
+
+msgid "CONV_INVALID_REQUEST"
+msgstr "Yêu cầu hội thoại không hợp lệ."
+
+msgid "CONV_NOT_FOUND"
+msgstr "Không tìm thấy hội thoại."
+
+msgid "CHAT_CONTEXT_FAILED"
+msgstr "Không chuẩn bị được ngữ cảnh trả lời."
+
+msgid "CHAT_RATE_LIMITED"
+msgstr "Groq đã chạm hạn mức. Hãy thử lại sau."
+
+msgid "CHAT_TIMEOUT"
+msgstr "Groq phản hồi quá thời gian chờ."
+
+msgid "CHAT_PROVIDER_ERROR"
+msgstr "Không lấy được câu trả lời từ Groq."
+
+msgid "CHAT_RESPONSE_ERROR"
+msgstr "Luồng trả lời bị gián đoạn trước khi hoàn tất."
+
+msgid "CHAT_SAVE_FAILED"
+msgstr "Không lưu được câu trả lời vào lịch sử."
+
+msgid "DB_MONGODB_UNAVAILABLE"
+msgstr "Không thể kết nối đến cơ sở dữ liệu. Vui lòng thử lại sau."
+
+msgid "VALIDATION_ERROR"
+msgstr "Vui lòng kiểm tra lại thông tin đã nhập."
