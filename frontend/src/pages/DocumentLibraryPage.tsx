@@ -23,11 +23,12 @@ interface Props {
   uploadProgress: UploadProgressState | null;
   onRetry: () => void;
   onAdd: (files: File[]) => void;
+  onCancelUpload?: () => void;
   onDelete: (id: string) => void;
 }
 
 export default function DocumentLibraryPage({
-  documentList, uploading, uploadProgress, onRetry, onAdd, onDelete,
+  documentList, uploading, uploadProgress, onRetry, onAdd, onCancelUpload, onDelete,
 }: Props) {
   const { t } = useTranslation();
 
@@ -69,7 +70,19 @@ export default function DocumentLibraryPage({
                       </>
                     ) : t('documents.uploadingNotice')}
                   </span>
-                  <span className="upload-progress-percent">{uploadProgress?.percent ?? 0}%</span>
+                  <div className="upload-progress-actions">
+                    <span className="upload-progress-percent">{uploadProgress?.percent ?? 0}%</span>
+                    {onCancelUpload && (
+                      <button
+                        type="button"
+                        className="upload-cancel-btn"
+                        onClick={onCancelUpload}
+                      >
+                        <Icon name="close" size={13} />
+                        {t('documents.cancelUpload')}
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div
                   className="upload-progress-track"

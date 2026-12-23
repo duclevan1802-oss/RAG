@@ -185,6 +185,7 @@
     "loadFailed": "Không tải được danh sách tài liệu.",
     "loadingList": "Đang tải danh sách tài liệu…",
     "uploadingNotice": "Đang tải và xử lý tài liệu…",
+    "cancelUpload": "Hủy tải lên",
     "progress": {
       "uploading": "Đang tải tệp lên máy chủ…",
       "chunking": "Đang đọc nội dung & chia đoạn (chunking)…",
@@ -260,6 +261,45 @@
       "unlock": "Mở khóa",
       "makeAdmin": "Cấp Admin",
       "makeUser": "Hạ User"
+    },
+    "tabs": {
+      "users": "Người dùng & Thống kê",
+      "ragasLive": "RAGAS Realtime"
+    },
+    "ragas": {
+      "streamConnected": "Đang nghe Realtime",
+      "streamReconnecting": "Đang kết nối lại…",
+      "on": "Đã bật",
+      "off": "Chưa bật",
+      "openLangfuse": "Mở Langfuse ↗",
+      "refresh": "Làm mới",
+      "loadFailed": "Không tải được dữ liệu RAGAS Realtime.",
+      "loading": "Đang tải lịch sử chấm RAGAS…",
+      "empty": "Chưa có lượt chat nào được ghi nhận. Hãy thử hỏi 1 câu có tài liệu ở trang Trò chuyện — kết quả RAGAS sẽ tự hiện lên tại đây.",
+      "citationRate": "Độ chuẩn trích dẫn",
+      "avgDistance": "Khoảng cách TB",
+      "alerts": "Cảnh báo (< 60%)",
+      "trendTitle": "Xu hướng điểm RAGAS theo các lượt chat gần nhất",
+      "chunksUnit": "đoạn nguồn",
+      "pass": "Đạt",
+      "fail": "Lỗi",
+      "status": {
+        "pending": "Đang chấm…",
+        "completed": "Hoàn tất",
+        "skipped": "Không có nguồn",
+        "failed": "Lỗi chấm"
+      },
+      "table": {
+        "question": "Câu hỏi thực tế (bấm xem chi tiết)",
+        "status": "Trạng thái",
+        "citation": "Trích dẫn"
+      },
+      "detail": {
+        "sources": "Đoạn tài liệu truy xuất",
+        "noSources": "Câu hỏi này không dùng đoạn tài liệu nào.",
+        "answer": "Câu trả lời của VIT AI",
+        "error": "Chi tiết lỗi"
+      }
     }
   }
 }

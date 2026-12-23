@@ -265,6 +265,7 @@ function Workspace({
   const [documentsError, setDocumentsError] = useState('');
   const [historyError, setHistoryError] = useState('');
   const [uploading, setUploading] = useState(false);
+  const uploadAbortRef = useRef<AbortController | null>(null);
   const [uploadProgress, setUploadProgress] = useState<{
     filename: string;
     fileIndex: number;
@@ -354,15 +355,22 @@ function Workspace({
     }
   }
 
+  function handleCancelUpload() {
+    uploadAbortRef.current?.abort();
+  }
+
   async function handleUpload(files: File[]) {
     if (files.length === 0) return;
 
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setUploading(true);
     setDocumentsError('');
 
     try {
       // Gửi lần lượt từng file và cập nhật % tiến độ từng bước (lưu, chia chunk, embedding, lập chỉ mục).
       for (let index = 0; index < files.length; index += 1) {
+        if (controller.signal.aborted) break;
         const file = files[index];
         setUploadProgress({
           filename: file.name,
@@ -372,14 +380,18 @@ function Workspace({
           percent: 5,
         });
 
-        const uploadedFile = await uploadDocumentStream(file, progress => {
-          setUploadProgress({
-            filename: file.name,
-            fileIndex: index + 1,
-            totalFiles: files.length,
-            ...progress,
-          });
-        });
+        const uploadedFile = await uploadDocumentStream(
+          file,
+          progress => {
+            setUploadProgress({
+              filename: file.name,
+              fileIndex: index + 1,
+              totalFiles: files.length,
+              ...progress,
+            });
+          },
+          controller.signal,
+        );
 
         setDocumentList(current => {
           if (current?.status !== 'loaded') return current;
@@ -387,12 +399,16 @@ function Workspace({
         });
       }
     } catch (error) {
+      if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+        return;
+      }
       setDocumentsError(
         error instanceof Error
           ? error.message
           : t('documents.uploadFailed'),
       );
     } finally {
+      uploadAbortRef.current = null;
       setUploading(false);
       setUploadProgress(null);
     }
@@ -832,6 +848,7 @@ const chatContent =
             uploadProgress={uploadProgress}
             onRetry={() => void loadDocuments(true)}
             onAdd={handleUpload}
+            onCancelUpload={handleCancelUpload}
             onDelete={handleDeleteDocument}
           />
         )}

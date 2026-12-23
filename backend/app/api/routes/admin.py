@@ -1,10 +1,19 @@
 
+import asyncio
+from collections.abc import AsyncIterator
+import json
+
 from bson import ObjectId
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import StreamingResponse
 from pymongo.errors import PyMongoError
+from starlette.concurrency import run_in_threadpool
 
 from app.api.dependencies import CurrentAdmin, require_roles
+from app.core.config import settings
 from app.core.errors import ApiError
+from app.core.observability import is_langfuse_enabled
+from app.repositories.ragas_eval_logs import compute_ragas_eval_summary, list_ragas_eval_logs
 from app.repositories.user import (
     get_system_stats,
     list_users,
@@ -17,7 +26,13 @@ from app.schemas.admin import (
     UpdateUserRoleRequest,
     UpdateUserStatusRequest,
 )
+from app.schemas.ragas_eval import (
+    RagasEvalConfigInfo,
+    RagasEvalDashboardResponse,
+)
 from app.schemas.user import UserResponse
+from app.services.ragas_realtime import is_ragas_configured
+from app.workers.ragas_eval import subscribe_ragas_events, unsubscribe_ragas_events
 
 router = APIRouter(
     prefix="/api/admin",
@@ -117,3 +132,61 @@ def set_user_role(
         raise ApiError(404, "ADMIN_USER_NOT_FOUND", "Không tìm thấy người dùng.")
 
     return UserResponse(id=str(updated["_id"]), **updated)
+
+
+@router.get("/ragas-evals", response_model=RagasEvalDashboardResponse)
+async def get_admin_ragas_evals(
+    limit: int = Query(default=30, ge=1, le=100),
+) -> RagasEvalDashboardResponse:
+    try:
+        items = await run_in_threadpool(list_ragas_eval_logs, limit)
+    except PyMongoError:
+        raise ApiError(
+            status_code=503,
+            code="DB_MONGODB_UNAVAILABLE",
+            detail="Không thể tải dữ liệu đánh giá RAGAS. Vui lòng thử lại.",
+        )
+
+    return RagasEvalDashboardResponse(
+        config=RagasEvalConfigInfo(
+            langfuse_enabled=is_langfuse_enabled(),
+            langfuse_base_url=settings.langfuse_base_url,
+            ragas_configured=is_ragas_configured(),
+            ragas_model=settings.ragas_model,
+            sample_rate=settings.ragas_realtime_sample_rate,
+        ),
+        summary=compute_ragas_eval_summary(items),
+        items=items,
+    )
+
+
+@router.get("/ragas-evals/stream")
+async def stream_admin_ragas_evals(request: Request) -> StreamingResponse:
+    """SSE đẩy kết quả chấm RAGAS Realtime lên trang Admin ngay khi worker hoàn tất."""
+    subscriber = subscribe_ragas_events()
+
+    async def event_generator() -> AsyncIterator[str]:
+        try:
+            yield "event: connected\ndata: {}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    payload = await asyncio.wait_for(subscriber.get(), timeout=20.0)
+                    if payload is None:
+                        break
+                    yield f"event: eval\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+        finally:
+            unsubscribe_ragas_events(subscriber)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

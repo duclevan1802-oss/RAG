@@ -72,9 +72,14 @@ def build_rag_prompt(
         f"CÂU HỎI:\n{question.strip()}"
     )
 
-# Nhận diện từ quy chiếu như “nó” hoặc “cái đó” để tìm cùng chủ đề của lượt trước.
+# Nhận diện câu hỏi nối tiếp (quy chiếu hoặc yêu cầu giải thích sâu hơn) để ghép chủ đề lượt trước.
 FOLLOW_UP_PATTERN = re.compile(
-    r"\b(?:nó|cái đó|phần đó|phần trên|bước trước|vừa rồi)\b",
+    r"\b(?:"
+    r"nó|cái đó|điều đó|ý đó|phần đó|phần trên|đoạn trên|bước trước|vừa rồi|"
+    r"giải thích kỹ hơn|giải thích rõ hơn|giải thích thêm|nói rõ hơn|nói thêm|"
+    r"chi tiết hơn|cụ thể hơn|sâu hơn|cho ví dụ|ví dụ cụ thể|tóm tắt lại|"
+    r"mở rộng thêm|còn gì nữa|tiếp tục|explain more|tell me more|elaborate|more details"
+    r")\b",
     re.IGNORECASE,
 )
 
@@ -82,10 +87,12 @@ FOLLOW_UP_PATTERN = re.compile(
 def build_retrieval_query(
     question: str,
     history: list[dict[str, str]],
+    *,
+    force_context: bool = False,
 ) -> str:
     question = question.strip()
 
-    if not FOLLOW_UP_PATTERN.search(question):
+    if not force_context and not FOLLOW_UP_PATTERN.search(question):
         return question
 
     for message in reversed(history):

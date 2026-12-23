@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import logging
+import threading
 from collections.abc import AsyncIterator
 from mimetypes import guess_type
 from pathlib import Path
@@ -41,6 +43,7 @@ from app.services.parsers.docx import (
     render_docx_highlighted_html,
 )
 from app.workers.ingestion import (
+    UploadCancelledError,
     process_uploaded_document,
     reindex_document,
 )
@@ -49,6 +52,7 @@ from app.core.document_operations import DocumentBusyError
 from app.repositories.document_chunks import find_document_chunk, list_document_chunks
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
+logger = logging.getLogger(__name__)
 
 @router.post("", response_model=DocumentResponse, status_code=201)
 def upload_document(
@@ -147,20 +151,35 @@ async def upload_document_stream(
     async def generate() -> AsyncIterator[str]:
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        cancel_event = threading.Event()
 
         def push(event: dict[str, Any] | None) -> None:
             loop.call_soon_threadsafe(queue.put_nowait, event)
 
         def run_pipeline() -> None:
+            uploaded_doc_id: str | None = None
             try:
+                if cancel_event.is_set():
+                    raise UploadCancelledError()
                 push({"type": "progress", "stage": "uploading", "percent": 10})
                 document = upload_to_atlas(filename, content, owner_id)
+                uploaded_doc_id = document.id
+                if cancel_event.is_set():
+                    raise UploadCancelledError()
                 processed = process_uploaded_document(
                     document=document,
                     content=content,
                     on_progress=lambda payload: push({"type": "progress", **payload}),
+                    cancel_event=cancel_event,
                 )
                 push({"type": "done", "document": processed.model_dump(mode="json")})
+            except UploadCancelledError:
+                logger.info("Upload cancelled by client for '%s'; cleaning up.", filename)
+                if uploaded_doc_id:
+                    try:
+                        delete_atlas_file(uploaded_doc_id, owner_id)
+                    except Exception:
+                        logger.exception("Failed to clean up cancelled upload %s", uploaded_doc_id)
             except DocumentBusyError as error:
                 push({
                     "type": "error",
@@ -191,12 +210,20 @@ async def upload_document_stream(
         worker = asyncio.create_task(asyncio.to_thread(run_pipeline))
         try:
             while True:
-                event = await queue.get()
+                if await request.is_disconnected():
+                    cancel_event.set()
+                    break
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=0.5)
+                except asyncio.TimeoutError:
+                    continue
                 if event is None:
                     break
                 yield json.dumps(event, ensure_ascii=False) + "\n"
         finally:
-            await worker
+            cancel_event.set()
+            if not worker.done() and not await request.is_disconnected():
+                await worker
 
     return StreamingResponse(
         generate(),

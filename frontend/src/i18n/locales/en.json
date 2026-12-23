@@ -185,6 +185,7 @@
     "loadFailed": "Could not load documents.",
     "loadingList": "Loading documents…",
     "uploadingNotice": "Uploading and indexing documents…",
+    "cancelUpload": "Cancel upload",
     "progress": {
       "uploading": "Uploading file to server…",
       "chunking": "Extracting text & chunking…",
@@ -260,6 +261,45 @@
       "unlock": "Unlock",
       "makeAdmin": "Make Admin",
       "makeUser": "Set User"
+    },
+    "tabs": {
+      "users": "Users & Stats",
+      "ragasLive": "RAGAS Realtime"
+    },
+    "ragas": {
+      "streamConnected": "Live connected",
+      "streamReconnecting": "Reconnecting…",
+      "on": "Enabled",
+      "off": "Disabled",
+      "openLangfuse": "Open Langfuse ↗",
+      "refresh": "Refresh",
+      "loadFailed": "Could not load RAGAS Realtime data.",
+      "loading": "Loading RAGAS evaluation feed…",
+      "empty": "No chat turns recorded yet. Ask a document question in Chat and RAGAS scores will appear here automatically.",
+      "citationRate": "Citation Accuracy",
+      "avgDistance": "Avg Distance",
+      "alerts": "Alerts (< 60%)",
+      "trendTitle": "RAGAS score trend across recent chat turns",
+      "chunksUnit": "sources",
+      "pass": "Pass",
+      "fail": "Fail",
+      "status": {
+        "pending": "Scoring…",
+        "completed": "Completed",
+        "skipped": "No sources",
+        "failed": "Failed"
+      },
+      "table": {
+        "question": "Real user question (click to inspect)",
+        "status": "Status",
+        "citation": "Citations"
+      },
+      "detail": {
+        "sources": "Retrieved chunks",
+        "noSources": "No document chunks were used for this turn.",
+        "answer": "VIT AI answer",
+        "error": "Error details"
+      }
     }
   }
 }

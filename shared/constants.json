@@ -1,5 +1,5 @@
 {
-  "max_file_size_bytes": 20971520,
+  "max_file_size_bytes": 52428800,
   "allowed_extensions": [".pdf", ".docx", ".png", ".jpg", ".jpeg"],
   "chunk_size": 800,
   "chunk_overlap": 100,

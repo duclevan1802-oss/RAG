@@ -26,5 +26,14 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173",]
     jwt_secret_key: SecretStr
     refresh_cookie_secure: bool = True
+
+    # Cấu hình Langfuse Observability & RAGAS Realtime (dùng Gemini).
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    gemini_api_key: SecretStr | None = None
+    ragas_model: str = "gemini-3.8-flash"
+    ragas_realtime_enabled: bool = True
+    ragas_realtime_sample_rate: float = 1.0
     
 settings = Settings()

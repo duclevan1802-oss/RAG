@@ -1,6 +1,7 @@
 # Thực hiện trích xuất, chia đoạn, tạo embedding và cập nhật chỉ mục của tài liệu.
 
 import logging
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,10 @@ logger = logging.getLogger(__name__)
 
 
 class IngestionError(Exception):
+    pass
+
+
+class UploadCancelledError(Exception):
     pass
 
 
@@ -83,14 +88,20 @@ def _process_uploaded_document(
     document: DocumentResponse,
     content: bytes,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> DocumentResponse:
     def report(payload: dict[str, Any]) -> None:
         if on_progress is not None:
             on_progress(payload)
 
+    def check_cancelled() -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise UploadCancelledError("Người dùng đã hủy tải tài liệu.")
+
     if not document.owner_id or not ObjectId.is_valid(document.owner_id):
         raise IngestionError("Thiếu thông tin chủ sở hữu tài liệu.")
 
+    check_cancelled()
     # File đã sẵn sàng giữ trạng thái ready để RAG tiếp tục lấy nguồn cũ trong lúc xây bản mới.
     if document.status != "ready":
         document = update_document_state(document, status="processing")
@@ -101,8 +112,10 @@ def _process_uploaded_document(
     publishing = False
 
     try:
+        check_cancelled()
         report({"stage": "chunking", "percent": 15})
         chunked = _chunk_uploaded_document(document, content)
+        check_cancelled()
         total_chunks = len(chunked.chunks)
         report({"stage": "chunking", "percent": 25, "total": total_chunks})
 
@@ -115,10 +128,16 @@ def _process_uploaded_document(
                 "total": total,
             })
 
-        embeddings = create_embeddings(
-            [chunk.text for chunk in chunked.chunks],
-            on_progress=handle_embedding_progress if on_progress is not None else None,
-        )
+        try:
+            embeddings = create_embeddings(
+                [chunk.text for chunk in chunked.chunks],
+                on_progress=handle_embedding_progress if on_progress is not None else None,
+                is_cancelled=cancel_event.is_set if cancel_event is not None else None,
+            )
+        except InterruptedError as exc:
+            raise UploadCancelledError("Người dùng đã hủy tải tài liệu.") from exc
+
+        check_cancelled()
         storing_vectors = True
         report({"stage": "indexing", "percent": 90, "total": total_chunks})
         count = save_document_chunks(
@@ -130,9 +149,15 @@ def _process_uploaded_document(
         # Chỉ được chuyển sang chỉ mục mới sau khi số vector khớp số đoạn văn bản.
         if count != total_chunks:
             raise IngestionError("ChromaDB chưa lưu đủ các đoạn của chỉ mục mới.")
+        check_cancelled()
         publishing = True
         ready = publish_document_index(document, chunked, index_version)
         report({"stage": "ready", "percent": 100, "total": total_chunks})
+    except UploadCancelledError:
+        logger.info("Document processing cancelled by user: %s", document.id)
+        if storing_vectors:
+            _discard_index(document.id, index_version, document.owner_id)
+        raise
     except Exception as error:
         logger.exception("Document processing failed: %s", document.id)
         if publishing and not isinstance(error, DocumentBusyError):
@@ -175,6 +200,7 @@ def process_uploaded_document(
     document: DocumentResponse,
     content: bytes,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> DocumentResponse:
     if not document.owner_id or not ObjectId.is_valid(document.owner_id):
         raise IngestionError("Thiếu thông tin chủ sở hữu tài liệu.")
@@ -192,6 +218,7 @@ def process_uploaded_document(
             document=current,
             content=content,
             on_progress=on_progress,
+            cancel_event=cancel_event,
         )
 
 

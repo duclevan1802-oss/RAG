@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator
 from functools import lru_cache
 from textwrap import dedent
+from typing import Any
 
 from langchain_groq import ChatGroq
 
@@ -63,12 +64,24 @@ def build_messages(
 async def stream_groq(
     prompt: str,
     history: list[dict[str, str]] | None = None,
+    *,
+    callbacks: list[Any] | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> AsyncIterator[RagStreamEvent]:
     finish_reason = None
     has_content = False
     reported_progress = False
 
-    async for chunk in get_groq_model().astream(build_messages(prompt, history)):
+    config: dict[str, Any] = {}
+    if callbacks:
+        config["callbacks"] = callbacks
+    if metadata:
+        config["metadata"] = metadata
+
+    async for chunk in get_groq_model().astream(
+        build_messages(prompt, history),
+        config=config or None,
+    ):
         # Groq gửi dữ liệu suy nghĩ tách khỏi nội dung câu trả lời để UI hiển thị hai phần riêng.
         thinking = chunk.additional_kwargs.get("reasoning_content")
         if not has_content and isinstance(thinking, str) and thinking:

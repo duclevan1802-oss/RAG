@@ -73,7 +73,7 @@ try {
         if ($null -eq $health -or $health.status -ne 'ok') { throw 'Port 8000 is occupied, but the backend health check failed.' }
         Write-Host '[BACKEND] Existing healthy backend detected; its terminal logs remain in its original window.'
     } else {
-        Start-ServiceProcess 'BACKEND' $python @('-u', '-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000', '--reload') (Join-Path $root 'backend')
+        Start-ServiceProcess 'BACKEND' $python @('-u', '-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000', '--reload', '--reload-dir', 'app', '--reload-dir', '..\shared', '--timeout-graceful-shutdown', '3') (Join-Path $root 'backend')
     }
 
     if (Test-LocalPort 5173) {

@@ -202,6 +202,7 @@ type DocumentStreamEvent =
 export async function uploadDocumentStream(
   file: File,
   onProgress: (event: DocumentUploadProgressEvent) => void,
+  signal?: AbortSignal,
 ): Promise<Document> {
   const formData = new FormData();
   formData.append('file', file);
@@ -209,6 +210,7 @@ export async function uploadDocumentStream(
   const response = await fetchProtectedApi('/api/documents/stream', {
     method: 'POST',
     body: formData,
+    signal,
   });
 
   if (!response.ok) {
@@ -592,4 +594,120 @@ export async function updateAdminUserRole(userId: string, role: 'user' | 'admin'
     throw new Error(await readErrorMessage(response, String(i18n.t('admin.updateFailed'))));
   }
   return response.json();
+}
+
+export type RagasEvalStatus = 'pending' | 'completed' | 'skipped' | 'failed';
+
+export interface RagasSourceSnapshot {
+  source_number: number;
+  filename: string;
+  distance: number;
+  page_number: number | null;
+  excerpt: string;
+}
+
+export interface RagasEvalLogItem {
+  id: string;
+  message_id: string;
+  conversation_id: string;
+  user_id: string;
+  trace_id: string | null;
+  trace_url: string | null;
+  question: string;
+  answer: string;
+  sources: RagasSourceSnapshot[];
+  citation_pass: boolean;
+  citation_comment: string | null;
+  retrieval_avg_distance: number | null;
+  ragas_faithfulness: number | null;
+  ragas_answer_relevancy: number | null;
+  ragas_context_precision: number | null;
+  ragas_model: string | null;
+  status: RagasEvalStatus;
+  error: string | null;
+  created_at: string;
+  evaluated_at: string | null;
+}
+
+export interface RagasEvalSummary {
+  total_logs: number;
+  completed_ragas: number;
+  pending_ragas: number;
+  citation_pass_rate: number | null;
+  avg_retrieval_distance: number | null;
+  avg_faithfulness: number | null;
+  avg_answer_relevancy: number | null;
+  avg_context_precision: number | null;
+  alert_count: number;
+}
+
+export interface RagasEvalConfigInfo {
+  langfuse_enabled: boolean;
+  langfuse_base_url: string;
+  ragas_configured: boolean;
+  ragas_model: string;
+  sample_rate: number;
+}
+
+export interface RagasEvalDashboardResponse {
+  config: RagasEvalConfigInfo;
+  summary: RagasEvalSummary;
+  items: RagasEvalLogItem[];
+}
+
+export async function getAdminRagasEvals(limit = 30): Promise<RagasEvalDashboardResponse> {
+  const response = await fetchProtectedApi(`/api/admin/ragas-evals?limit=${limit}`);
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, String(i18n.t('admin.ragas.loadFailed'))));
+  }
+  return response.json();
+}
+
+export async function subscribeAdminRagasStream(
+  onItem: (item: RagasEvalLogItem) => void,
+  onConnected: (connected: boolean) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const response = await fetchProtectedApi('/api/admin/ragas-evals/stream', { signal });
+  if (!response.ok || !response.body) {
+    onConnected(false);
+    return;
+  }
+
+  onConnected(true);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    while (!signal.aborted) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const blocks = buffer.split('\n\n');
+      buffer = blocks.pop() ?? '';
+
+      for (const block of blocks) {
+        const lines = block.split(/\r?\n/);
+        let eventName = 'message';
+        const dataParts: string[] = [];
+        for (const line of lines) {
+          if (line.startsWith('event:')) eventName = line.slice(6).trim();
+          else if (line.startsWith('data:')) dataParts.push(line.slice(5).trim());
+        }
+        if (eventName === 'eval' && dataParts.length > 0) {
+          try {
+            const parsed = JSON.parse(dataParts.join('\n')) as RagasEvalLogItem;
+            onItem(parsed);
+          } catch {
+            // Bỏ qua frame lỗi định dạng.
+          }
+        }
+      }
+    }
+  } finally {
+    onConnected(false);
+    reader.releaseLock();
+  }
 }

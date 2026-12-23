@@ -19,3 +19,8 @@ pwdlib[argon2]
 email-validator
 PyJWT
 fastapi-babel
+langfuse
+ragas
+google-genai
+jsonref
+langchain-google-genai

@@ -20,6 +20,7 @@ def get_embedding_model() -> SentenceTransformer:
 def create_embeddings(
     texts: list[str],
     on_progress: Callable[[int, int], None] | None = None,
+    is_cancelled: Callable[[], bool] | None = None,
 ) -> list[list[float]]:
     if not texts:
         return []
@@ -27,7 +28,7 @@ def create_embeddings(
     model = get_embedding_model()
     total = len(texts)
 
-    if on_progress is None:
+    if on_progress is None and is_cancelled is None:
         vectors = model.encode(
             texts,
             batch_size=BATCH_SIZE,
@@ -38,6 +39,8 @@ def create_embeddings(
 
     all_vectors: list[list[float]] = []
     for start in range(0, total, BATCH_SIZE):
+        if is_cancelled is not None and is_cancelled():
+            raise InterruptedError("Quá trình tạo embedding đã bị hủy.")
         batch = texts[start:start + BATCH_SIZE]
         vectors = model.encode(
             batch,
@@ -46,6 +49,7 @@ def create_embeddings(
             show_progress_bar=False,
         )
         all_vectors.extend(vectors.tolist())
-        on_progress(min(start + len(batch), total), total)
+        if on_progress is not None:
+            on_progress(min(start + len(batch), total), total)
 
     return all_vectors

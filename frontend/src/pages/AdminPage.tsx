@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Icon from '../components/Icon';
+import RagasLivePanel from '../components/admin/RagasLivePanel';
 import {
   getAdminStats,
   getAdminUsers,
@@ -18,6 +19,7 @@ interface Props {
 
 export default function AdminPage({ currentUserId }: Props) {
   const { t } = useTranslation();
+  const [activeTab, setActiveTab] = useState<'users' | 'ragas'>('users');
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [search, setSearch] = useState('');
@@ -100,6 +102,33 @@ export default function AdminPage({ currentUserId }: Props) {
           </div>
         </div>
 
+        <div className="admin-tabs" role="tablist" aria-label={t('admin.title')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'users'}
+            className={`admin-tab-btn${activeTab === 'users' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('users')}
+          >
+            <Icon name="person" size={16} />
+            <span>{t('admin.tabs.users')}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'ragas'}
+            className={`admin-tab-btn${activeTab === 'ragas' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('ragas')}
+          >
+            <Icon name="spark" size={16} />
+            <span>{t('admin.tabs.ragasLive')}</span>
+          </button>
+        </div>
+
+        {activeTab === 'ragas' ? (
+          <RagasLivePanel />
+        ) : (
+          <>
         {error && <p className="error" role="alert">{error}</p>}
 
         {stats && (
@@ -228,6 +257,8 @@ export default function AdminPage({ currentUserId }: Props) {
               </tbody>
             </table>
           </div>
+        )}
+          </>
         )}
       </div>
     </section>

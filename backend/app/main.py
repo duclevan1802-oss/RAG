@@ -18,10 +18,13 @@ from app.api.routes.documents import router as documents_router
 from app.core.config import settings
 from app.core.errors import ApiError, register_error_handlers
 from app.core.i18n import babel_configs, select_locale
+from app.core.observability import flush_langfuse
 from app.db.mongodb import ping_mongodb
+from app.repositories.ragas_eval_logs import create_ragas_eval_indexes
 from app.repositories.user import create_user_indexes
 from app.schemas.system import DatabaseHealthResponse, HealthResponse
 from app.services.gridfs_file import GridFSFile
+from app.workers.ragas_eval import start_ragas_worker, stop_ragas_worker
 
 
 @asynccontextmanager
@@ -37,8 +40,12 @@ async def lifespan(app: FastAPI):
             skip_indexes=True,
         )
         await run_in_threadpool(create_user_indexes)
+        await run_in_threadpool(create_ragas_eval_indexes)
+        start_ragas_worker()
         yield
     finally:
+        await stop_ragas_worker()
+        flush_langfuse()
         await client.close()
 
 
